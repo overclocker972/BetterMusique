@@ -1,0 +1,51 @@
+# Compile BetterMusique sur un runner macOS 26 et attache le .dmg à la release du tag.
+#  - push d'un tag v* (ex. v1.1.0) → .dmg + .sha256 ajoutés à la release (créée si besoin)
+#  - lancement manuel (Actions → Release → Run workflow) → .dmg disponible en artefact, sans release
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          XC="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcrun --show-sdk-version
+
+      - name: Unit tests
+        run: ./scripts/test.sh
+
+      - name: Build universal app and .dmg
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"; fi
+          ./scripts/make-dmg.sh "$VERSION"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterMusique-dmg
+          path: |
+            build/*.dmg
+            build/*.sha256
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "BetterMusique ${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" build/*.dmg build/*.sha256 --clobber

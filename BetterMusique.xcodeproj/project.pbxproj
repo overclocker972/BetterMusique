@@ -1,0 +1,437 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		355DD8453B925E96A255303A /* ArtworkLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9433BCA5AD2C9CBDEB466CBE /* ArtworkLoader.swift */; };
+		649405C98B22F5ED51E0E5FC /* FolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B972D9F2F2561FA1136E18 /* FolderAccess.swift */; };
+		69039888C93F66C4B9ED6A4C /* PlaylistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDAAEAFD27BB357C1E9AD1F4 /* PlaylistStore.swift */; };
+		78EC5035AE2D7F86A0158DF0 /* OtherViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B26B8FE78E771EF7AD6D30BB /* OtherViews.swift */; };
+		894E43AA40172BE0ABB97A10 /* MetadataReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36C8A8B5075CD496BCE0C67 /* MetadataReader.swift */; };
+		900A70DCDE80809DCE3102C0 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E2CFA69F9D9444CE52AE10 /* Components.swift */; };
+		9F8462BB1673D3BD5A414C9F /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141EE5B5528AC9AB64290C06 /* LibraryStore.swift */; };
+		A8FCF4BB7639C9C1C432405D /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C1604D160ABC80156B2CA9 /* FolderWatcher.swift */; };
+		AF3BD1CB1DDF81D971811198 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF7CA2C2A1E1BA876A668FFF /* Models.swift */; };
+		B84284BFD1BE98CE82B0CF4A /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA999C669E6FF00C36DC019E /* AppModel.swift */; };
+		B8F4A63FCFF266C0F25FDF91 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7FC199DBD374E97D50C6D0 /* MainView.swift */; };
+		C337C662558312C247FDA125 /* BetterMusiqueApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6D00472D4F7462C5BAE75E /* BetterMusiqueApp.swift */; };
+		C73B4278C85C5360C51FCB8F /* TrackListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB6287938E47C449A8D90DC3 /* TrackListView.swift */; };
+		C9DC3B984D300821B6888C8B /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58014D634CD04DA02550473B /* Pages.swift */; };
+		D37492BA95CAC464C2FF64FB /* PlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 184FDB7DFFF83D82BCC9987C /* PlayerService.swift */; };
+		DFD1841E1846B09789A87FC3 /* LyricsLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E8A44503560529A459BB5A /* LyricsLoader.swift */; };
+		EF6D5FD534519B329AA8AC41 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1338F0B8A8EF2054B8B4AF9 /* SelfTest.swift */; };
+		F0890A9987A952EE697B6A61 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A58C7BB2CBFDF4E4A51871F /* Main.swift */; };
+		F56F5C803B05C13F968D78A6 /* FullPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2FF1A5FF560393F3FB1A71E /* FullPlayerView.swift */; };
+		F88733B4FCEA160724CF926A /* ColorExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260F30143EB5EFD5190219FE /* ColorExtractor.swift */; };
+		FFB341C4E6B0B0462138F119 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F3E555145E08D4B5F4DDF171 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		03E2CFA69F9D9444CE52AE10 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		141EE5B5528AC9AB64290C06 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+		184FDB7DFFF83D82BCC9987C /* PlayerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerService.swift; sourceTree = "<group>"; };
+		1A58C7BB2CBFDF4E4A51871F /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+		260F30143EB5EFD5190219FE /* ColorExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtractor.swift; sourceTree = "<group>"; };
+		4B6D00472D4F7462C5BAE75E /* BetterMusiqueApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetterMusiqueApp.swift; sourceTree = "<group>"; };
+		4E7FC199DBD374E97D50C6D0 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		58014D634CD04DA02550473B /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
+		86B972D9F2F2561FA1136E18 /* FolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderAccess.swift; sourceTree = "<group>"; };
+		9433BCA5AD2C9CBDEB466CBE /* ArtworkLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkLoader.swift; sourceTree = "<group>"; };
+		B030075B0AFB5F7A5C66E87F /* BetterMusique.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BetterMusique.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B26B8FE78E771EF7AD6D30BB /* OtherViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OtherViews.swift; sourceTree = "<group>"; };
+		B2FF1A5FF560393F3FB1A71E /* FullPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullPlayerView.swift; sourceTree = "<group>"; };
+		BDAAEAFD27BB357C1E9AD1F4 /* PlaylistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistStore.swift; sourceTree = "<group>"; };
+		BF7CA2C2A1E1BA876A668FFF /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		C1338F0B8A8EF2054B8B4AF9 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
+		CA999C669E6FF00C36DC019E /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		D0C1604D160ABC80156B2CA9 /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
+		D36C8A8B5075CD496BCE0C67 /* MetadataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataReader.swift; sourceTree = "<group>"; };
+		D5E8A44503560529A459BB5A /* LyricsLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsLoader.swift; sourceTree = "<group>"; };
+		F3E555145E08D4B5F4DDF171 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		FB6287938E47C449A8D90DC3 /* TrackListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		05C27B84CFA55E6CC1D37746 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				F3E555145E08D4B5F4DDF171 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		2C92834497EE46F59F0C3DED /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B030075B0AFB5F7A5C66E87F /* BetterMusique.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		42F9B6C5BBA783F329AEA6A4 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				4B6D00472D4F7462C5BAE75E /* BetterMusiqueApp.swift */,
+				1A58C7BB2CBFDF4E4A51871F /* Main.swift */,
+				C1338F0B8A8EF2054B8B4AF9 /* SelfTest.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		52C0D2B0C8A3386861C258FE /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				CA999C669E6FF00C36DC019E /* AppModel.swift */,
+				9433BCA5AD2C9CBDEB466CBE /* ArtworkLoader.swift */,
+				260F30143EB5EFD5190219FE /* ColorExtractor.swift */,
+				86B972D9F2F2561FA1136E18 /* FolderAccess.swift */,
+				D0C1604D160ABC80156B2CA9 /* FolderWatcher.swift */,
+				141EE5B5528AC9AB64290C06 /* LibraryStore.swift */,
+				D5E8A44503560529A459BB5A /* LyricsLoader.swift */,
+				D36C8A8B5075CD496BCE0C67 /* MetadataReader.swift */,
+				184FDB7DFFF83D82BCC9987C /* PlayerService.swift */,
+				BDAAEAFD27BB357C1E9AD1F4 /* PlaylistStore.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		7FCE021C8F47038D8C195328 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				03E2CFA69F9D9444CE52AE10 /* Components.swift */,
+				B2FF1A5FF560393F3FB1A71E /* FullPlayerView.swift */,
+				4E7FC199DBD374E97D50C6D0 /* MainView.swift */,
+				B26B8FE78E771EF7AD6D30BB /* OtherViews.swift */,
+				58014D634CD04DA02550473B /* Pages.swift */,
+				FB6287938E47C449A8D90DC3 /* TrackListView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		84D9F7AF11C5A3342223F3DA /* BetterMusique */ = {
+			isa = PBXGroup;
+			children = (
+				42F9B6C5BBA783F329AEA6A4 /* App */,
+				9A763E70F6D3421D60CE3E8B /* Models */,
+				52C0D2B0C8A3386861C258FE /* Services */,
+				7FCE021C8F47038D8C195328 /* Views */,
+			);
+			path = BetterMusique;
+			sourceTree = "<group>";
+		};
+		9A763E70F6D3421D60CE3E8B /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				BF7CA2C2A1E1BA876A668FFF /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		9E4EC62081402888DA9F0149 = {
+			isa = PBXGroup;
+			children = (
+				05C27B84CFA55E6CC1D37746 /* Resources */,
+				DEE33669321857DE750370BC /* Sources */,
+				2C92834497EE46F59F0C3DED /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		DEE33669321857DE750370BC /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				84D9F7AF11C5A3342223F3DA /* BetterMusique */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9A861CD75C648318AABADF50 /* BetterMusique */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 83764958601CF2F7F86C8B9F /* Build configuration list for PBXNativeTarget "BetterMusique" */;
+			buildPhases = (
+				5F22668C398152A7DBA8ACA1 /* Sources */,
+				BAC2639CD36CC2643329AF28 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BetterMusique;
+			packageProductDependencies = (
+			);
+			productName = BetterMusique;
+			productReference = B030075B0AFB5F7A5C66E87F /* BetterMusique.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BE7370DA1924938E4CCE1BA8 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					9A861CD75C648318AABADF50 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 3D5BAE1E7F530FD28235E2BF /* Build configuration list for PBXProject "BetterMusique" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 9E4EC62081402888DA9F0149;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 2C92834497EE46F59F0C3DED /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9A861CD75C648318AABADF50 /* BetterMusique */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BAC2639CD36CC2643329AF28 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FFB341C4E6B0B0462138F119 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5F22668C398152A7DBA8ACA1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B84284BFD1BE98CE82B0CF4A /* AppModel.swift in Sources */,
+				355DD8453B925E96A255303A /* ArtworkLoader.swift in Sources */,
+				C337C662558312C247FDA125 /* BetterMusiqueApp.swift in Sources */,
+				F88733B4FCEA160724CF926A /* ColorExtractor.swift in Sources */,
+				900A70DCDE80809DCE3102C0 /* Components.swift in Sources */,
+				649405C98B22F5ED51E0E5FC /* FolderAccess.swift in Sources */,
+				A8FCF4BB7639C9C1C432405D /* FolderWatcher.swift in Sources */,
+				F56F5C803B05C13F968D78A6 /* FullPlayerView.swift in Sources */,
+				9F8462BB1673D3BD5A414C9F /* LibraryStore.swift in Sources */,
+				DFD1841E1846B09789A87FC3 /* LyricsLoader.swift in Sources */,
+				F0890A9987A952EE697B6A61 /* Main.swift in Sources */,
+				B8F4A63FCFF266C0F25FDF91 /* MainView.swift in Sources */,
+				894E43AA40172BE0ABB97A10 /* MetadataReader.swift in Sources */,
+				AF3BD1CB1DDF81D971811198 /* Models.swift in Sources */,
+				78EC5035AE2D7F86A0158DF0 /* OtherViews.swift in Sources */,
+				C9DC3B984D300821B6888C8B /* Pages.swift in Sources */,
+				D37492BA95CAC464C2FF64FB /* PlayerService.swift in Sources */,
+				69039888C93F66C4B9ED6A4C /* PlaylistStore.swift in Sources */,
+				EF6D5FD534519B329AA8AC41 /* SelfTest.swift in Sources */,
+				C73B4278C85C5360C51FCB8F /* TrackListView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		61545FFBD536CF5944258050 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.overclocker972.BetterMusique;
+				PRODUCT_NAME = BetterMusique;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = NO;
+			};
+			name = Release;
+		};
+		6F258E8EEDF64363F7522F6C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.overclocker972.BetterMusique;
+				PRODUCT_NAME = BetterMusique;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = NO;
+			};
+			name = Debug;
+		};
+		9705483B1311E66920873371 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		97DC4FA6F5493BA9B109556A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3D5BAE1E7F530FD28235E2BF /* Build configuration list for PBXProject "BetterMusique" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				97DC4FA6F5493BA9B109556A /* Debug */,
+				9705483B1311E66920873371 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		83764958601CF2F7F86C8B9F /* Build configuration list for PBXNativeTarget "BetterMusique" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6F258E8EEDF64363F7522F6C /* Debug */,
+				61545FFBD536CF5944258050 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = BE7370DA1924938E4CCE1BA8 /* Project object */;
+}
