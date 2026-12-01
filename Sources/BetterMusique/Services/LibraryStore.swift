@@ -63,7 +63,7 @@ final class LibraryStore {
 
     private static let cacheVersion = 3
     private static let rebuildInterval: TimeInterval = 0.5
-    private static let ignoredEventExtensions: Set<String> = ["lrc", "jpg", "jpeg", "png", "webp", "json", "m3u", "m3u8", "txt"]
+    private static let ignoredEventExtensions: Set<String> = ["lrc", "jpg", "jpeg", "png", "webp", "json", "m3u", "m3u8", "txt", "mp4", "mov", "m4v"]
 
     init(cacheURL: URL = AppPaths.libraryCache) {
         self.cacheURL = cacheURL
@@ -135,9 +135,14 @@ final class LibraryStore {
         // disque lent). On la fait hors du thread principal pour ne jamais figer l'interface.
         Task.detached(priority: .utility) { [weak self] in
             let ok = w.start()
-            if !ok {
-                await MainActor.run { [weak self] in
-                    if self?.watcher === w { self?.watcher = nil }
+            await MainActor.run { [weak self] in
+                guard let self, self.watcher === w else { return }
+                if ok {
+                    // Ce qui est arrivé entre l'analyse et le démarrage de la surveillance n'a déclenché
+                    // aucun événement : une passe rapide le rattrape.
+                    self.scheduleReconcile(after: 0.1)
+                } else {
+                    self.watcher = nil
                 }
             }
         }

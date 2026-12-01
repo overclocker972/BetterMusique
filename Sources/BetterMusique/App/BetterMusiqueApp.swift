@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    // La musique continue quand on ferme la fenêtre ; un clic sur l'icône du Dock la rouvre.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    // Par défaut la musique continue quand on ferme la fenêtre ; un clic sur l'icône du Dock la rouvre.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        MainActor.assumeIsolated { !AppModel.shared.settings.data.keepPlayingWhenWindowClosed }
+    }
 }
 
 struct BetterMusiqueApp: App {
@@ -14,15 +16,17 @@ struct BetterMusiqueApp: App {
         Window("BetterMusique", id: "main") {
             RootView()
                 .environment(model)
+                .environment(\.glassIntensity, model.settings.data.glassIntensity)
         }
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
         .commands { AppCommands(model: model) }
 
         Settings {
-            SettingsView()
+            SettingsWindow()
                 .environment(model)
         }
+        .windowResizability(.contentSize)
     }
 }
 
@@ -47,6 +51,10 @@ struct AppCommands: Commands {
             Button("Ajouter à une playlist…") { model.openPlaylistPicker() }
                 .keyboardShortcut("p")
         }
+        CommandGroup(after: .textEditing) {
+            Button("Rechercher") { model.focusSearch() }
+                .keyboardShortcut("f")
+        }
         CommandMenu("Commandes") {
             Button(model.player.isPlaying ? "Pause" : "Lecture") { model.player.togglePlayPause() }
             Button("Morceau suivant") { model.player.next() }
@@ -67,7 +75,28 @@ struct AppCommands: Commands {
             Button("Aller à Toute la bibliothèque") { model.showFullPlayer = false; model.route = .library }
                 .keyboardShortcut("3")
             Divider()
+            EqualizerCommand(model: model)
+            Button(model.settings.data.showLyrics ? "Masquer les paroles" : "Afficher les paroles") {
+                model.settings.data.showLyrics.toggle()
+            }
+            Divider()
             Button("Restaurer une sauvegarde des playlists…") { model.showBackups = true }
         }
+    }
+}
+
+/// ⌥⌘E : égaliseur rapide dans le lecteur plein écran, sinon l'onglet Audio des Réglages.
+private struct EqualizerCommand: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("Égaliseur…") {
+            if model.showFullPlayer {
+                model.showQuickEqualizer.toggle()
+            } else {
+                model.openSettings(tab: .audio)
+            }
+        }
+        .keyboardShortcut("e", modifiers: [.command, .option])
     }
 }

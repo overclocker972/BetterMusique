@@ -357,6 +357,7 @@ struct SearchResultsView: View {
             tracks: results?.tracks ?? [],
             context: .search,
             emptyMessage: ready && (results?.albums.isEmpty ?? true) && (results?.artists.isEmpty ?? true)
+                && (results?.playlists.isEmpty ?? true)
                 ? ("Aucun résultat", "magnifyingglass", "Rien ne correspond à « \(query) ».") : nil,
             extraToken: results?.revision ?? 0
         ) {
@@ -368,6 +369,19 @@ struct SearchResultsView: View {
                     if !ready { ProgressView().controlSize(.small) }
                 }
                 .padding(.top, 10)
+                if let results, !results.playlists.isEmpty {
+                    Text("Playlists").font(.title3.weight(.semibold))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 18) {
+                            ForEach(results.playlists.prefix(20)) { playlist in
+                                if let live = model.playlists.playlist(playlist.id) {
+                                    PlaylistCard(playlist: live).frame(width: 150)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
                 if let results, !results.artists.isEmpty {
                     Text("Artistes").font(.title3.weight(.semibold))
                     ScrollView(.horizontal, showsIndicators: false) {

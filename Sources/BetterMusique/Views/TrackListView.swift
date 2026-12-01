@@ -458,14 +458,17 @@ struct TrackContextMenu: View {
     var body: some View {
         let tracks = paths.compactMap { model.library.tracksByPath[$0] }
         Button("Lire") { model.play(tracks) }
+            .disabled(tracks.isEmpty)
         Button("Lire ensuite") {
             model.player.playNext(tracks)
             model.showToast(tracks.count == 1 ? "« \(tracks[0].title) » sera lu ensuite" : "\(tracks.count) morceaux seront lus ensuite", symbol: "text.line.first.and.arrowtriangle.forward")
         }
+        .disabled(tracks.isEmpty)
         Button("Ajouter à la file d'attente") {
             model.player.addToQueue(tracks)
             model.showToast("Ajouté à la file d'attente", symbol: "text.append")
         }
+        .disabled(tracks.isEmpty)
         Divider()
         Menu("Ajouter à la playlist") { AddToPlaylistMenuItems(paths: paths) }
         if let id = context.playlistID {

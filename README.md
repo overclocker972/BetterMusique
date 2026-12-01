@@ -32,10 +32,12 @@
 ## 📖 Contents
 
 - [How it works](#-how-it-works)
+- [What's new in 1.1](#-whats-new-in-11)
 - [Why BetterMusique?](#-why-bettermusique)
 - [Frequent updates](#-frequent-updates)
 - [Installation](#-installation)
 - [Using BetterMusique with Downtify](#-using-bettermusique-with-downtify)
+- [Lock screen & screen saver](#-lock-screen--screen-saver)
 - [Build from source](#️-build-from-source)
 - [Contributing & reporting a bug](#-contributing--reporting-a-bug)
 - [License](#-license)
@@ -49,7 +51,8 @@
 3. It **keeps watching the folder**: every new song shows up automatically, within seconds.
 4. New songs land in **Général**, your inbox. As soon as you put a song into a playlist, it leaves Général.
 5. Your **playlists are saved automatically** and come back every time you open the app.
-6. Click the **mini-player bubble** to open the **full-screen player**: an animated gradient in the colours of the artwork, and **synced lyrics** that scroll with the music.
+6. Click the **mini-player bubble** to open the **full-screen player**: **synced lyrics** that scroll with the music, over the background of your choice (animated gradient, turntable, music video or animated artwork).
+7. Everything is adjustable in **BetterMusique ▸ Settings… (⌘,)**: equalizer, Liquid Glass intensity, player background, screen saver…
 
 <p align="center">
   <img src="docs/screenshots/general.png" alt="Général, the inbox for new songs" width="410">
@@ -62,17 +65,41 @@
 
 <sub>Screenshots taken with a demo library: fictional artists, generated artwork and original lyrics. The interface is in French for now.</sub>
 
+## 🆕 What's new in 1.1
+
+- ⚙️ **Settings window (⌘,)** in Liquid Glass with 7 tabs: General, Appearance, Audio, Player, Library, Lock Screen, About. Every setting applies instantly.
+- 🫧 **Liquid Glass intensity**: a slider from “Transparent” to “Opaque” for all the glass in the app, with a live preview.
+- 🎚️ **10-band equalizer** (32 Hz → 16 kHz, ±12 dB) + preamp, **16 presets** (Bass Boost, Vocal, Rock, Hip-Hop/Rap, Electro, Hardtek/Techno, Night, Headphones…) and **your own presets**. Quick access from the player (⌥⌘E). Changes are instant, without gaps or clicks.
+- 🔀 **Crossfade** (0–12 s, optionally not between songs of the same album) and **volume normalization** — gapless playback is kept.
+- 🖼️ **4 full-screen player backgrounds**: animated gradient, **turntable** (a spinning record with the artwork as its label, a tonearm that lowers and lifts), Downtify **music video** (muted, synced with the music) and **animated artwork** (slow “Ken Burns” zoom that breathes with the music). Lyrics can be hidden and resized.
+- 🌙 **“BetterMusique” screen saver**: turntable, synced lyrics or animation, updated live; a clock and the last artwork when nothing is playing.
+
+<p align="center">
+  <img src="docs/screenshots/player-turntable.png" alt="Full-screen player: turntable" width="410">
+  <img src="docs/screenshots/player-clip.png" alt="Full-screen player: music video background" width="410">
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings-equalizer.png" alt="Settings ▸ Audio: 10-band equalizer" width="410">
+  <img src="docs/screenshots/settings-glass.png" alt="Settings ▸ Appearance: Liquid Glass intensity" width="410">
+</p>
+<p align="center">
+  <img src="docs/screenshots/player-artwork.png" alt="Full-screen player: animated artwork" width="410">
+  <img src="docs/screenshots/screensaver.png" alt="BetterMusique screen saver" width="410">
+</p>
+
 ## ✨ Why BetterMusique?
 
 - ⚡ **Real-time** folder updates (Apple Music doesn't do that)
 - 📥 **Général**: an inbox to easily sort new songs
 - 🏠 **Home** with your playlists as large cards, like Spotify or Deezer
 - 🎤 **Synced lyrics** that scroll (`.lrc` files or embedded lyrics)
-- 🎨 Full-screen player with an **animated gradient** in the album's colours
-- 🫧 Native **Liquid Glass** design for macOS 26
+- 🎨 Full-screen player with **4 backgrounds**: animated gradient, turntable, music video, animated artwork
+- 🎚️ **10-band equalizer** with presets, **crossfade**, **volume normalization**
+- 🌙 **Screen saver** that shows what's playing when the Mac is idle or locked
+- 🫧 Native **Liquid Glass** design for macOS 26, with a glass intensity slider
 - 🔒 **100 % local**: no account, no ads, no data sent to the Internet — your files are never modified or moved
 - 🎵 Formats: **MP3, M4A, FLAC, OGG, Opus** (plus AAC, ALAC, WAV, AIFF)
-- ⌨️ Keyboard media keys, Control Center, shortcuts (Space, ⌘→ / ⌘←, ⌘P, ⌘N, ⌘L…)
+- ⌨️ Keyboard media keys, Control Center and lock screen (high-quality artwork), shortcuts (Space, ⌘→ / ⌘←, ⌘P, ⌘N, ⌘L, ⌘F, ⌥⌘E…)
 - 🆓 **Free and open source** (MIT)
 
 ## 🔄 Frequent updates
@@ -144,6 +171,7 @@ Open <http://localhost:8000> and log in with `admin` / `downtify`. Then **change
 - Format: **MP3 or M4A** (best compatibility).
 - Keep **“Organize by artist/album”** enabled.
 - Keep **lyrics** enabled (`.lrc` files) to get synced lyrics in BetterMusique.
+- 🎬 **Music videos** (optional): in **Settings → Downloads & files → Music videos**, enable music video downloads in **MP4** format. Downtify saves the video next to the song as `<song file name>-video.mp4`.
 
 ### Step 5 — Download
 
@@ -154,6 +182,24 @@ Paste a link to a **song, album or playlist**. If a song can't be found, paste a
 - On first launch, choose **`~/Documents/Musique`** (Documents ▸ Musique).
 - Songs appear **automatically in Général** as soon as they're downloaded.
 - Downtify playlists (`.m3u` files) are **imported automatically** as BetterMusique playlists (the `.m3u` files themselves are never modified).
+- **Music videos** (`…-video.mp4`, or `.mov` / `.m4v`) are never added as songs: choose the **Music video** background in **Settings ▸ Player** to see them full screen behind the lyrics, muted and synced with the music. When a song has no video, BetterMusique uses the fallback background of your choice.
+
+## 🌙 Lock screen & screen saver
+
+An app cannot draw on the macOS lock screen itself. So BetterMusique does two things:
+
+- It sends macOS **complete “Now Playing” information** (title, artist, album, high-quality artwork, progress): the lock screen and Control Center player show it automatically.
+- It ships a **“BetterMusique” screen saver** that shows the music full screen (turntable, synced lyrics or animation) when the Mac is idle or locked.
+
+To use it:
+
+1. **Settings ▸ Lock Screen** (Écran verrouillé): pick a mode, then click **Installer l'économiseur d'écran** (Install the screen saver).
+2. **System Settings ▸ Screen Saver**: choose **BetterMusique** (under “Other”).
+3. **System Settings ▸ Lock Screen**: “Start Screen Saver when inactive” + “Require password after screen saver begins”.
+
+<p align="center">
+  <img src="docs/screenshots/screensaver-lyrics.png" alt="Screen saver: synced lyrics" width="820">
+</p>
 
 > ⚖️ Everyone is responsible for respecting copyright and the laws of their country regarding downloading content.
 
@@ -177,7 +223,8 @@ Other scripts:
 | `scripts/build.sh` | tests → Release build → **installs into /Applications** (`--no-install` to only build, `--no-tests` to skip tests) |
 | `scripts/dev-build.sh` | quick `swift build` (debug or release) |
 | `scripts/make-dmg.sh [version]` | universal app, ad-hoc signature, drag-to-Applications `.dmg` and its SHA-256 |
-| `scripts/make-demo-library.swift <folder>` | generates a royalty-free demo library (fictional songs, artwork, lyrics, playlists) |
+| `scripts/make-demo-library.swift <folder>` | generates a royalty-free demo library (fictional songs, artwork, lyrics, playlists, two music videos) |
+| `scripts/build_saver.sh <folder> [universal]` | builds the `BetterMusique.saver` screen saver (bundled in the app automatically) |
 
 **Try it without touching your own data:** two environment variables isolate the app completely.
 
@@ -187,9 +234,10 @@ BM_MUSIC_DIR=/tmp/bm-demo BM_SUPPORT_DIR=$(mktemp -d) build/BetterMusique.app/Co
 ```
 
 - `BM_MUSIC_DIR` — music folder to use (never remembered).
-- `BM_SUPPORT_DIR` — where playlists, cache and backups go (normally `~/Library/Application Support/BetterMusique/`).
+- `BM_SUPPORT_DIR` — where playlists, settings, cache and backups go (normally `~/Library/Application Support/BetterMusique/`).
+- `BM_MUTE=1` — no sound (tests, demos).
 
-**Project layout:** `Sources/BetterMusique/Models` (tracks, albums, playlists) · `Services` (scanner + FSEvents, cache, artwork, LRC lyrics, playlists + backups, Downtify import, player) · `Views` (SwiftUI interface) · `Tests/BetterMusiqueTests` (unit tests). `project.yml` can generate an Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+**Project layout:** `Sources/BetterMusique/Models` (tracks, albums, playlists) · `Services` (scanner + FSEvents, cache, artwork, LRC lyrics, playlists + backups, Downtify import, AVAudioEngine player + equalizer, settings) · `Views` (SwiftUI interface) · `Shared` (turntable and animated backgrounds, shared with the screen saver) · `ScreenSaver` (screen saver) · `Tests/BetterMusiqueTests` (unit tests). `project.yml` can generate an Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ## 🤝 Contributing & reporting a bug
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
@@ -14,7 +15,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.4), value: model.access.rootURL)
-        .onAppear { model.bootstrap() }
+        .onAppear {
+            model.openSettingsAction = { openSettings() }
+            model.bootstrap()
+        }
     }
 }
 
@@ -33,6 +37,7 @@ struct MainView: View {
         ZStack {
             NavigationSplitView(columnVisibility: $columns) {
                 SidebarView()
+                    .toolbar(removing: full ? .sidebarToggle : nil)
                     .frame(minWidth: 220)
                     .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
@@ -42,10 +47,19 @@ struct MainView: View {
                         Color.clear.frame(height: bottomInset)
                     }
             }
-            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Rechercher")
+            // Recherche en verre (suit le réglage d'intensité) ; masquée sous le lecteur plein écran.
+            .toolbar {
+                if !full {
+                    ToolbarItem(placement: .primaryAction) {
+                        ToolbarSearchField()
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+            .background(WindowTitleHider(hidden: full))
 
             if full {
-                AnimatedMeshBackground(palette: model.palette, isActive: model.isWindowVisible)
+                FullPlayerBackdrop()
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .zIndex(5)
@@ -129,6 +143,7 @@ struct MainView: View {
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.glassIntensity) private var glassIntensity
     @Namespace private var selectionNS
 
     var body: some View {
@@ -187,6 +202,7 @@ struct SidebarView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.86), value: model.playlists.revision)
         }
         .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(GlassMetrics.sidebarVeil(glassIntensity)).ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             if model.library.isScanning {
                 HStack(spacing: 8) {
@@ -530,5 +546,64 @@ struct MiniProgress: View {
                 }
         }
         .frame(height: 2.5)
+    }
+}
+
+// MARK: - Recherche (barre d'outils)
+
+struct ToolbarSearchField: View {
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Rechercher", text: $model.searchText)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onExitCommand {
+                    model.searchText = ""
+                    focused = false
+                }
+            if !model.searchText.isEmpty {
+                Button {
+                    model.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Effacer")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 11)
+        .frame(width: 250, height: 32)
+        .glassSurface(in: Capsule(), interactive: true)
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+        .onChange(of: model.searchFocusRequest) { _, _ in focused = true }
+        .help("Rechercher (⌘F)")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Rechercher")
+    }
+}
+
+/// Masque le titre de la fenêtre sous le lecteur plein écran (sans cacher la barre d'outils,
+/// ce qui provoquait une fenêtre blanche en 1.0).
+struct WindowTitleHider: NSViewRepresentable {
+    let hidden: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let hidden = self.hidden
+        DispatchQueue.main.async {
+            guard let w = view.window else { return }
+            let v: NSWindow.TitleVisibility = hidden ? .hidden : .visible
+            if w.titleVisibility != v { w.titleVisibility = v }
+        }
     }
 }

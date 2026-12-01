@@ -33,10 +33,16 @@ enum DebugDriver {
         return fn(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
     }
 
+    /// Écran verrouillé / en veille : macOS renvoie des captures blanches, on dessine la vue à la place.
+    static var screenLocked: Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
+    }
+
     private static func snap(_ name: String, _ out: URL) {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && !$0.isSheet && $0.frame.width > 600 }),
               let view = window.contentView?.superview ?? window.contentView else { log("pas de fenêtre"); return }
-        if let img = composited(window), img.width > 100 {
+        if !screenLocked, let img = composited(window), img.width > 100 {
             let rep = NSBitmapImageRep(cgImage: img)
             if let data = rep.representation(using: .png, properties: [:]) {
                 try? data.write(to: out.appendingPathComponent("\(name).png"))
@@ -70,32 +76,7 @@ enum DebugDriver {
         log("au démarrage : \(model.playlists.playlists.count) playlists [\(model.playlists.playlists.map(\.name).joined(separator: ", "))], morceau restauré : \(model.player.current?.title ?? "aucun") à \(Int(model.player.currentTime)) s, file de \(model.player.queue.count)")
         if ProcessInfo.processInfo.environment["BM_DEBUG_STARTUP_ONLY"] != nil { NSApp.terminate(nil); return }
         if ProcessInfo.processInfo.environment["BM_DEBUG_SHOWCASE"] != nil {
-            // Captures « vitrine » pour le README, sans modifier les playlists.
-            if let w = NSApp.windows.first(where: { $0.frame.width > 600 }) {
-                w.setFrame(NSRect(x: 80, y: 80, width: 1280, height: 820), display: true)
-            }
-            await wait(4)   // laisse disparaître les bandeaux d'information
-            snap("home", out)
-            model.route = .general
-            await wait(1.5)
-            snap("general", out)
-            if let biggest = model.playlists.playlists.max(by: { $0.trackPaths.count < $1.trackPaths.count }) {
-                model.route = .playlist(biggest.id)
-                await wait(1.5)
-                snap("playlist", out)
-            }
-            if let root = model.library.root, let withLRC = model.library.allTracks.first(where: {
-                FileManager.default.fileExists(atPath: $0.url(in: root).deletingPathExtension().appendingPathExtension("lrc").path)
-            }) {
-                model.play([withLRC])
-                model.player.seek(to: 38)
-            }
-            await wait(1)
-            model.toggleFullPlayer()
-            await wait(3)
-            snap("player", out)
-            model.player.pause()
-            await wait(0.5)
+            await showcase(model, out: out)
             NSApp.terminate(nil)
             return
         }
@@ -255,6 +236,156 @@ enum DebugDriver {
             await wait(1)
             NSApp.terminate(nil)
         }
+    }
+}
+
+extension DebugDriver {
+    private static func snapWindow(_ name: String, _ out: URL, where match: (NSWindow) -> Bool) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && match($0) }) else {
+            log("fenêtre introuvable pour \(name) : \(NSApp.windows.filter(\.isVisible).map { "\($0.title)|\($0.identifier?.rawValue ?? "-")|\(Int($0.frame.width))" })")
+            return
+        }
+        if screenLocked, let view = window.contentView?.superview ?? window.contentView,
+           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name).png"))
+            log("capture \(name) (hors écran)")
+            return
+        }
+        if let img = composited(window), img.width > 100,
+           let data = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
+            try? data.write(to: out.appendingPathComponent("\(name).png"))
+            log("capture \(name)")
+        }
+    }
+
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && !$0.isSheet && $0.frame.width > 900 && !($0.identifier?.rawValue.lowercased().contains("settings") ?? false) }
+    }
+
+    /// Scénario « vitrine » (bibliothèque de démo) : vérifie les nouveautés et photographie chaque écran.
+    static func showcase(_ model: AppModel, out: URL) async {
+        let env = ProcessInfo.processInfo.environment
+        let only = env["BM_SHOWCASE_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        func want(_ k: String) -> Bool { only?.contains(k) ?? true }
+        mainWindow?.setFrame(NSRect(x: 60, y: 60, width: 1440, height: 900), display: true)
+        NSApp.activate(ignoringOtherApps: true)
+        await wait(1.5)
+        let tracks = model.library.allTracks
+        log("bibliothèque : \(tracks.count) morceaux, \(model.playlists.playlists.count) playlists")
+        log("aucune vidéo dans la bibliothèque : \(tracks.allSatisfy { !ClipFinder.videoExtensions.contains(($0.path as NSString).pathExtension.lowercased()) && !$0.path.contains("-video") } ? "✅" : "❌")")
+        if want("pages") {
+            model.route = .home
+            await wait(1.5); snap("01-accueil", out)
+            model.route = .general
+            await wait(1.2); snap("02-general", out)
+            model.route = .library; model.libraryTab = .albums
+            await wait(1.5); snap("03-albums", out)
+            model.libraryTab = .songs
+            if let p = model.playlists.playlists.first {
+                model.route = .playlist(p.id)
+                await wait(1.5); snap("04-playlist", out)
+            }
+            model.route = .home
+            model.searchText = "road"
+            await wait(1.5)
+            log("recherche « road » → playlists : \(model.search?.playlists.map(\.name) ?? []) \((model.search?.playlists.isEmpty == false) ? "✅" : "❌")")
+            snap("05-recherche", out)
+            model.searchText = ""
+        }
+        // Lecteur plein écran dans les 4 modes
+        let clipTrack = tracks.first { t in model.library.root.map { ClipFinder.clip(for: t.url(in: $0)) != nil } ?? false }
+        func hasLyrics(_ t: Track) -> Bool {
+            guard let root = model.library.root else { return false }
+            return FileManager.default.fileExists(atPath: t.url(in: root).deletingPathExtension().appendingPathExtension("lrc").path)
+        }
+        let plain = tracks.first { t in hasLyrics(t) && (model.library.root.map { ClipFinder.clip(for: t.url(in: $0)) == nil } ?? false) }
+        if want("player"), let clipTrack, let plain {
+            model.play([plain, clipTrack] + tracks.filter { $0.path != plain.path && $0.path != clipTrack.path })
+            await wait(1)
+            model.player.seek(to: 9)
+            model.toggleFullPlayer()
+            for mode in [PlayerBackdrop.gradient, .turntable, .artwork] {
+                model.settings.data.playerBackdrop = mode
+                await wait(mode == .turntable ? 3.5 : 2.5)
+                snap("10-lecteur-\(mode.rawValue)", out)
+            }
+            model.settings.data.playerBackdrop = .clip
+            model.settings.data.clipFallback = .turntable
+            await wait(2)
+            log("clip absent → secours « \(model.effectiveBackdrop(hasClip: model.currentClip != nil).label) » \(model.currentClip == nil && model.effectiveBackdrop(hasClip: false) == .turntable ? "✅" : "❌")")
+            snap("11-lecteur-clip-absent", out)
+            model.player.next()
+            await wait(1)
+            model.player.seek(to: 12)
+            await wait(3)
+            log("clip trouvé : \(model.currentClip?.lastPathComponent ?? "aucun") \(model.currentClip != nil ? "✅" : "❌")")
+            if let r = ClipPlayer.lastSync {
+                log("clip calé sur la musique : vidéo \(String(format: "%.2f", r.video)) s / musique \(String(format: "%.2f", r.music)) s, lecture \(r.playing), muet \(r.muted) \(abs(r.video - r.music) < 0.6 && r.playing && r.muted ? "✅" : "❌")")
+            } else { log("clip : aucun recalage ❌") }
+            model.player.pause()
+            await wait(1)
+            if let r = ClipPlayer.lastSync { log("pause → vidéo en pause : \(!r.playing ? "✅" : "❌")") }
+            model.player.seek(to: 20)
+            model.player.resume()
+            await wait(1.5)
+            if let r = ClipPlayer.lastSync { log("saut à 20 s → vidéo \(String(format: "%.2f", r.video)) s \(abs(r.video - r.music) < 0.6 ? "✅" : "❌")") }
+            snap("12-lecteur-clip", out)
+            model.settings.data.showLyrics = false
+            await wait(1.5); snap("13-lecteur-sans-paroles", out)
+            model.settings.data.showLyrics = true
+            model.settings.data.playerBackdrop = .gradient
+            model.showQuickEqualizer = true
+            model.settings.applyPreset(EQPreset.builtIn.first { $0.id == "hardtek" }!)
+            await wait(1.5)
+            snapWindow("14-egaliseur-rapide", out) { $0.isVisible && $0.frame.width > 900 }
+            model.showQuickEqualizer = false
+            await wait(0.6)
+            model.toggleFullPlayer()
+            await wait(1)
+        }
+        if want("glass") {
+            model.route = .home
+            if model.player.current == nil, let t = tracks.first { model.play([t]) }
+            for (name, v) in [("transparent", 0.0), ("opaque", 1.0)] {
+                model.settings.data.glassIntensity = v
+                await wait(1.3); snap("20-verre-\(name)", out)
+            }
+            model.settings.data.glassIntensity = 0.5
+        }
+        if want("settings") {
+            model.openSettings()
+            await wait(1.5)
+            for tab in SettingsTab.allCases {
+                NotificationCenter.default.post(name: .bmOpenSettingsTab, object: tab)
+                await wait(tab == .audio || tab == .player ? 2 : 1.2)
+                snapWindow("30-reglages-\(tab.rawValue)", out) { $0.identifier?.rawValue.lowercased().contains("settings") ?? false || $0.title.contains("Réglages") || $0.title.contains("Settings") }
+            }
+        }
+        if want("audio"), tracks.count >= 3 {
+            // Fondu enchaîné réel : la transition arrive avant la fin du morceau.
+            model.settings.data.crossfadeSeconds = 4
+            model.settings.data.crossfadeSkipsSameAlbum = false
+            model.player.setShuffle(false)
+            let a = tracks[0], b = tracks[3 % tracks.count]
+            model.play([a, b])
+            await wait(0.8)
+            model.player.seek(to: max(0, model.player.duration - 7))
+            var switchedAt: Double?
+            for _ in 0..<80 {
+                await wait(0.1)
+                if model.player.current?.path == b.path { switchedAt = model.player.duration; break }
+            }
+            log("fondu enchaîné : passage au suivant \(switchedAt != nil ? "✅" : "❌")")
+            model.settings.data.crossfadeSeconds = 0
+            // Égaliseur pendant la lecture
+            model.settings.applyPreset(EQPreset.builtIn[1])
+            await wait(0.5)
+            model.settings.data.eqEnabled = false
+            log("lecture toujours en cours après changements d'égaliseur : \(model.player.isPlaying ? "✅" : "❌")")
+            model.player.pause()
+        }
+        log("terminé")
     }
 }
 

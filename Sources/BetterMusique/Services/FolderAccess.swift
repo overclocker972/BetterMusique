@@ -6,29 +6,40 @@ import Observation
 final class FolderAccess {
     private(set) var rootURL: URL?
     @ObservationIgnored private var accessing: URL?
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let environment: [String: String]
     private let bookmarkKey = "musicFolderBookmark"
     private let pathKey = "musicFolderPath"
+
+    init(defaults: UserDefaults = .standard, environment: [String: String] = ProcessInfo.processInfo.environment) {
+        self.defaults = defaults
+        self.environment = environment
+    }
+
+    /// Dossier imposé pour cette session (tests, démo) : jamais enregistré dans les préférences.
+    private var overridePath: String? {
+        if let env = environment["BM_MUSIC_DIR"], !env.isEmpty { return env }
+        return defaults.volatileDomain(forName: UserDefaults.argumentDomain)["musicRoot"] as? String
+    }
+
+    /// Vrai si le dossier vient d'un argument de test (`-musicRoot`, BM_MUSIC_DIR).
+    var isTemporaryOverride: Bool { overridePath != nil }
 
     static var defaultFolder: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Musique", isDirectory: true)
     }
 
-    /// Restaure le dossier mémorisé. L'argument `-musicRoot <chemin>` sert aux tests.
+    /// Restaure le dossier mémorisé. `-musicRoot <chemin>` ou BM_MUSIC_DIR servent aux tests/démos.
     /// Si le dossier a disparu (renommé, disque débranché), on renvoie quand même son chemin :
     /// l'app affiche alors « Dossier introuvable » au lieu de l'écran de premier lancement.
     func restore() -> URL? {
-        // BM_MUSIC_DIR=<dossier> : dossier imposé (démo, tests), jamais mémorisé dans les préférences.
-        if let forced = Self.forcedFolder {
-            begin(forced)
-            rootURL = forced
-            return forced
-        }
-        if let path = UserDefaults.standard.string(forKey: "musicRoot") {
+        if let path = overridePath {
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
-            if FileManager.default.fileExists(atPath: url.path) { use(url); return url }
+            // Bug corrigé (1.1) : ce dossier de test remplaçait le dossier musique enregistré.
+            if FileManager.default.fileExists(atPath: url.path) { begin(url); rootURL = url; return url }
         }
-        let storedPath = UserDefaults.standard.string(forKey: pathKey)
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
+        let storedPath = defaults.string(forKey: pathKey)
+        guard let data = defaults.data(forKey: bookmarkKey) else {
             guard let storedPath else { return nil }
             let url = URL(fileURLWithPath: storedPath, isDirectory: true)
             rootURL = url
@@ -75,18 +86,11 @@ final class FolderAccess {
         rootURL = url
     }
 
-    /// Dossier imposé par la variable d'environnement BM_MUSIC_DIR (mode démo / tests).
-    static var forcedFolder: URL? {
-        guard let path = ProcessInfo.processInfo.environment["BM_MUSIC_DIR"], !path.isEmpty else { return nil }
-        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
-    }
-
     private func saveBookmark(_ url: URL) {
-        guard Self.forcedFolder == nil else { return }   // mode démo : rien n'est écrit dans les préférences
         var data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
         if data == nil { data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) }
-        if let data { UserDefaults.standard.set(data, forKey: bookmarkKey) }
-        UserDefaults.standard.set(url.path, forKey: pathKey)
+        if let data { defaults.set(data, forKey: bookmarkKey) }
+        defaults.set(url.path, forKey: pathKey)
     }
 
     private func begin(_ url: URL) {

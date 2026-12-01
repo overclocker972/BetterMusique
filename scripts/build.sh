@@ -49,6 +49,7 @@ if xcodebuild -version >/dev/null 2>&1; then
     -derivedDataPath build/DerivedData CODE_SIGN_IDENTITY=- build | tail -3
   rm -rf "$APP"
   cp -R build/DerivedData/Build/Products/Release/BetterMusique.app "$APP"
+  codesign --force --sign - --timestamp=none "$APP"
 else
   echo "▸ Xcode absent : compilation Release avec Swift Package Manager"
   # Le SDK macOS 27 des Command Line Tools exige le plugin de macros SwiftUI fourni par Xcode ;
@@ -68,8 +69,12 @@ else
   cp Resources/Info.plist "$APP/Contents/Info.plist"
   cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
   printf 'APPL????' > "$APP/Contents/PkgInfo"
-  codesign --force --sign - --timestamp=none "$APP"
 fi
+
+# Économiseur d'écran embarqué (installé depuis Réglages ▸ Écran verrouillé)
+echo "▸ Économiseur d'écran"
+./scripts/build_saver.sh "$APP/Contents/Resources" "${SAVER_ARCHS:-arm64}" | tail -1
+codesign --force --sign - --timestamp=none "$APP"
 
 if [ "$INSTALL" = 0 ]; then echo "✅ Compilé : $APP"; exit 0; fi
 
@@ -83,5 +88,9 @@ fi
 rm -rf /Applications/BetterMusique.app
 ditto "$APP" /Applications/BetterMusique.app
 touch /Applications/BetterMusique.app
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/BetterMusique.app >/dev/null 2>&1 || true
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$LSREG" -f /Applications/BetterMusique.app >/dev/null 2>&1 || true
+# Une seule BetterMusique sur le Mac : la copie de compilation est supprimée une fois installée.
+"$LSREG" -u "$APP" >/dev/null 2>&1 || true
+rm -rf "$APP"
 echo "✅ BetterMusique installée : /Applications/BetterMusique.app"

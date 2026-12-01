@@ -1,5 +1,6 @@
 # Compile BetterMusique sur un runner macOS 26 et attache le .dmg à la release du tag.
-#  - push d'un tag v* (ex. v1.1.0) → .dmg + .sha256 ajoutés à la release (créée si besoin)
+#  - push d'un tag v* (ex. v1.1.0) → .dmg + .sha256 ajoutés à la release (créée si besoin),
+#    sauf si un .dmg du même nom y est déjà (il n'est jamais remplacé)
 #  - lancement manuel (Actions → Release → Run workflow) → .dmg disponible en artefact, sans release
 name: Release
 
@@ -48,4 +49,10 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
             gh release create "$GITHUB_REF_NAME" --title "BetterMusique ${GITHUB_REF_NAME}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" build/*.dmg build/*.sha256 --clobber
+          # Un .dmg déjà publié (testé avant la release) n'est jamais remplacé : son SHA-256 reste valable.
+          DMG="$(basename build/*.dmg)"
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qxF "$DMG"; then
+            echo "$DMG est déjà attaché à la release : conservé tel quel (build CI disponible en artefact)."
+          else
+            gh release upload "$GITHUB_REF_NAME" build/*.dmg build/*.sha256
+          fi

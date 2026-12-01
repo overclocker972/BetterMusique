@@ -38,6 +38,9 @@ cp "$PLIST" "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+echo "▸ Économiseur d'écran (universel)"
+./scripts/build_saver.sh "$APP/Contents/Resources" universal | tail -1
+
 echo "▸ Signature ad hoc"
 codesign --force --deep -s - "$APP"
 codesign --verify --deep --strict "$APP"

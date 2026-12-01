@@ -23,6 +23,7 @@ struct SearchResults: Sendable {
     let tracks: [Track]
     let albums: [Album]
     let artists: [Artist]
+    var playlists: [Playlist] = []
     let revision: Int
 }
 
@@ -48,6 +49,9 @@ final class AppModel {
     let downtify = DowntifyImporter()
     let player = PlayerService()
     let access = FolderAccess()
+    let settings = AppSettings()
+    let loudness = LoudnessStore()
+    let saver = ScreenSaverBridge()
 
     var route: Route? = .home {
         didSet {
@@ -66,7 +70,9 @@ final class AppModel {
     }
     private(set) var search: SearchResults?
     var libraryTab: LibraryTab = .songs
-    var showFullPlayer = false
+    var showFullPlayer = false {
+        didSet { if showFullPlayer != oldValue { updateMetering(); if !showFullPlayer { showQuickEqualizer = false } } }
+    }
     var toast: Toast?
     var showPlaylistPicker = false
     var pickerTargets: [String] = []
@@ -76,10 +82,37 @@ final class AppModel {
     var lyrics: Lyrics?
     var palette: [RGBColor] = ColorExtractor.fallback
     var artworkRevision = 0
+    /// Clip vidéo à côté du morceau en cours (Downtify : « <fichier>-video.mp4 »).
+    var currentClip: URL?
+    /// Grande pochette du morceau en cours (fonds du lecteur, économiseur).
+    var nowPlayingArtwork: CGImage?
+    /// Morceau auquel appartient `nowPlayingArtwork` (la pochette arrive après le changement de morceau).
+    @ObservationIgnored var nowPlayingArtworkPath: String?
+    /// Popover de l'égaliseur ouvert depuis le lecteur plein écran.
+    var showQuickEqualizer = false
     /// Fenêtre visible à l'écran (sinon on met en pause les animations coûteuses).
     private(set) var isWindowVisible = true
     private(set) var recents: [RecentItem] = []
     var showBackups = false
+    /// Ouvre la fenêtre Réglages (fourni par la vue racine).
+    @ObservationIgnored var openSettingsAction: (@MainActor () -> Void)?
+
+    func openSettings(tab: SettingsTab? = nil) {
+        openSettingsAction?()
+        if let tab {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                NotificationCenter.default.post(name: .bmOpenSettingsTab, object: tab)
+            }
+        }
+    }
+
+    /// ⌘F : incrémenté pour donner le focus au champ de recherche.
+    var searchFocusRequest = 0
+
+    func focusSearch() {
+        if showFullPlayer { toggleFullPlayer() }
+        searchFocusRequest &+= 1
+    }
 
     @ObservationIgnored private var undoStack: [UndoEntry] = []
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -210,18 +243,20 @@ final class AppModel {
         searchRevision += 1
         let rev = searchRevision
         let tracks = library.allTracks, albums = library.albums, artists = library.artists
+        let lists = playlists.playlists
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             let results = await Task.detached(priority: .userInitiated) {
-                Self.computeSearch(query, tracks: tracks, albums: albums, artists: artists, revision: rev)
+                Self.computeSearch(query, tracks: tracks, albums: albums, artists: artists, playlists: lists, revision: rev)
             }.value
             guard let self, !Task.isCancelled, rev == self.searchRevision else { return }
             self.search = results
         }
     }
 
-    nonisolated static func computeSearch(_ q: String, tracks: [Track], albums: [Album], artists: [Artist], revision: Int) -> SearchResults {
+    nonisolated static func computeSearch(_ q: String, tracks: [Track], albums: [Album], artists: [Artist],
+                                          playlists: [Playlist] = [], revision: Int) -> SearchResults {
         let words = q.split(separator: " ").map(String.init)
         func matches(_ fields: [String]) -> Bool {
             words.allSatisfy { w in fields.contains { $0.localizedStandardContains(w) } }
@@ -231,6 +266,7 @@ final class AppModel {
             tracks: tracks.filter { matches([$0.title, $0.artist, $0.album]) },
             albums: albums.filter { matches([$0.title, $0.artist]) },
             artists: artists.filter { matches([$0.name]) },
+            playlists: playlists.filter { matches([$0.name]) },
             revision: revision
         )
     }
@@ -243,6 +279,15 @@ final class AppModel {
         installKeyMonitor()
         observeWindowVisibility()
         loadRecents()
+        applySettings(settings.data, previous: nil)
+        settings.onChange = { [weak self] old, new in self?.applySettings(new, previous: old) }
+        player.onStateChanged = { [weak self] in self?.publishNowPlaying() }
+        windowObservers.append(NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.publishNowPlaying(force: true, quitting: true)
+                self?.settings.saveBlocking()
+            }
+        })
         playlists.snapshotProvider = { [weak self] path in
             self?.library.tracksByPath[path].map(TrackSnapshot.init)
         }
@@ -250,13 +295,17 @@ final class AppModel {
         library.onFolderEvent = { [weak self] paths in self?.handleFolderEvent(paths) }
         library.onLoaded = { [weak self] in
             guard let self else { return }
-            self.player.restore(lookup: self.library.tracksByPath)
+            self.player.restore(lookup: self.library.tracksByPath, restoreQueue: self.settings.data.restoreQueueOnLaunch)
             self.scheduleSync()
         }
         library.onRebuilt = { [weak self] in
             guard let self else { return }
             self.scheduleSync()
             if !self.searchText.isEmpty { self.scheduleSearch() }
+        }
+        playlists.onChanged = { [weak self] in
+            guard let self, !self.searchText.isEmpty else { return }
+            self.scheduleSearch()
         }
         player.onTrackStarted = { [weak self] track in self?.library.markSeen([track.path]) }
         player.onPlaybackError = { [weak self] track in self?.playbackFailed(track) }
@@ -307,12 +356,34 @@ final class AppModel {
             artworkRevision += 1
         }
         if let current = player.current {
-            let lrc = current.url(in: root).deletingPathExtension().path.lowercased() + ".lrc"
-            if lower.contains(lrc) { Task { await refreshNowPlayingExtras() } }
+            if Self.touchesLyrics(of: current, root: root, eventPaths: paths) { Task { await refreshNowPlayingExtras() } }
+            if Self.touchesClip(of: current, root: root, eventPaths: paths) { refreshClip() }
         }
     }
 
+    /// Forme comparable d'un chemin : NFC + minuscules (FSEvents peut renvoyer « é » décomposé)
+    /// et /private/var → /var.
+    nonisolated static func comparable(_ path: String) -> String {
+        var p = path.precomposedStringWithCanonicalMapping.lowercased()
+        if p.hasPrefix("/private/") { p.removeFirst("/private".count) }
+        return p
+    }
+
+    /// Un événement du dossier concerne-t-il le .lrc du morceau en cours ?
+    nonisolated static func touchesLyrics(of track: Track, root: URL, eventPaths: [String]) -> Bool {
+        let lrc = comparable(track.url(in: root).deletingPathExtension().path + ".lrc")
+        return eventPaths.contains { comparable($0) == lrc }
+    }
+
+    /// … ou un clip vidéo à côté de lui ?
+    nonisolated static func touchesClip(of track: Track, root: URL, eventPaths: [String]) -> Bool {
+        let candidates = Set(ClipFinder.candidates(for: track.url(in: root)).map { comparable($0.path) })
+        return eventPaths.contains { candidates.contains(comparable($0)) }
+    }
+
     /// Import Downtify + mise à jour des infos mémorisées, une fois la bibliothèque stable.
+    func rescheduleSync() { scheduleSync() }
+
     private func scheduleSync() {
         syncTask?.cancel()
         syncTask = Task { [weak self] in
@@ -320,7 +391,7 @@ final class AppModel {
             guard let self, !Task.isCancelled else { return }
             guard self.library.hasLoaded, self.library.status == .available, !self.library.isScanning else { return }
             self.playlists.refreshSnapshots(self.library.tracksByPath)
-            guard self.downtify.hasScanned else { return }
+            guard self.downtify.hasScanned, self.settings.data.importDowntifyPlaylists else { return }
             let lookup = self.library.tracksByPath
             var events: [DowntifyImporter.Event] = []
             withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) {
@@ -343,22 +414,39 @@ final class AppModel {
         }
     }
 
+    func refreshClip() {
+        guard let track = player.current, let root = library.root else { currentClip = nil; return }
+        let clip = ClipFinder.clip(for: track.url(in: root))
+        if clip != currentClip { currentClip = clip }
+    }
+
     /// Paroles + couleurs de la pochette du morceau en cours.
     func refreshNowPlayingExtras() async {
         guard let track = player.current, let root = library.root else {
             lyrics = nil
+            nowPlayingArtwork = nil
+            nowPlayingArtworkPath = nil
+            currentClip = nil
+            publishNowPlaying(force: true)
             return
         }
         lyrics = nil
+        refreshClip()
         async let loadedLyrics = LyricsLoader.load(for: track, root: root)
         let image = await ArtworkLoader.shared.image(for: track, size: .small)
+        let large = await ArtworkLoader.shared.image(for: track, size: .large)
         let newPalette = await Task.detached(priority: .utility) {
             image.map { ColorExtractor.palette(from: $0) } ?? ColorExtractor.fallback
         }.value
         let result = await loadedLyrics
         guard player.current?.path == track.path else { return }
-        withAnimation(.easeInOut(duration: 1.2)) { palette = newPalette }
+        withAnimation(.easeInOut(duration: 1.2)) {
+            palette = newPalette
+            nowPlayingArtwork = large
+        }
+        nowPlayingArtworkPath = large == nil ? nil : track.path
         lyrics = result
+        publishNowPlaying(force: true)
     }
 
     // MARK: - Lecture
@@ -611,7 +699,10 @@ final class AppModel {
         let visible = !NSApp.isHidden && NSApp.windows.contains {
             $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) && $0.frame.width > 600
         }
-        if visible != isWindowVisible { isWindowVisible = visible }
+        if visible != isWindowVisible {
+            isWindowVisible = visible
+            updateMetering()
+        }
     }
 
     // MARK: - Clavier

@@ -5,11 +5,13 @@ struct FullPlayerView: View {
     let playerNS: Namespace.ID
 
     var body: some View {
+        @Bindable var model = model
+        let showLyrics = model.settings.data.showLyrics
         ZStack {
             if let track = model.player.current {
                 GeometryReader { geo in
-                    let wide = geo.size.width >= 900
-                    let panelWidth = wide ? min(geo.size.width * 0.4, 440) : min(geo.size.width - 96, 440)
+                    let wide = geo.size.width >= 900 && showLyrics
+                    let panelWidth = wide ? min(geo.size.width * 0.4, 440) : min(geo.size.width - 96, 460)
                     HStack(spacing: wide ? 48 : 0) {
                         NowPlayingPanel(track: track, playerNS: playerNS, width: panelWidth,
                                         availableHeight: geo.size.height - 48 - 28)
@@ -18,31 +20,67 @@ struct FullPlayerView: View {
                         if wide {
                             LyricsPanel()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(.opacity.combined(with: .move(edge: .trailing)))
                         }
                     }
                     .padding(.horizontal, wide ? 56 : 40)
                     .padding(.top, 48)
                     .padding(.bottom, 28)
                     .frame(width: geo.size.width, height: geo.size.height)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.86), value: showLyrics)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .overlay(alignment: .topTrailing) {
-            Button {
-                model.toggleFullPlayer()
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 14, weight: .bold))
-                    .frame(width: 20, height: 20)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button {
+                        model.settings.data.showLyrics.toggle()
+                    } label: {
+                        Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 20, height: 20)
+                    }
+                    .glassButton()
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .help(showLyrics ? "Masquer les paroles" : "Afficher les paroles")
+                    Button {
+                        model.showQuickEqualizer.toggle()
+                    } label: {
+                        Image(systemName: "slider.vertical.3")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 20, height: 20)
+                            .foregroundStyle(model.settings.data.eqEnabled ? Color.accentColor : Color.white)
+                    }
+                    .glassButton()
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .help("Égaliseur (⌥⌘E)")
+                    .popover(isPresented: $model.showQuickEqualizer, arrowEdge: .bottom) {
+                        EqualizerPanel(compact: true)
+                            .padding(16)
+                            .frame(width: 560)
+                            .environment(model)
+                            .environment(\.glassIntensity, model.settings.data.glassIntensity)
+                    }
+                    Button {
+                        model.toggleFullPlayer()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14, weight: .bold))
+                            .frame(width: 20, height: 20)
+                    }
+                    .glassButton()
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .help("Revenir (Échap)")
+                }
             }
-            .glassButton()
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
             .padding(.top, 12)
             .padding(.trailing, 16)
-            .help("Revenir (Échap)")
         }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
@@ -51,6 +89,7 @@ struct FullPlayerView: View {
 
 struct NowPlayingPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: Track
     let playerNS: Namespace.ID
     let width: CGFloat
@@ -63,13 +102,26 @@ struct NowPlayingPanel: View {
         let artSize = max(120, min(width, availableHeight - controlsHeight))
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            ArtworkView(track: track, size: .large, cornerRadius: 16)
-                .matchedGeometryEffect(id: "artwork", in: playerNS)
-                .frame(width: artSize, height: artSize)
-                .shadow(color: .black.opacity(0.45), radius: 34, y: 18)
-                .scaleEffect(player.isPlaying ? 1 : 0.9)
-                .animation(.spring(response: 0.55, dampingFraction: 0.7), value: player.isPlaying)
-                .padding(.bottom, 20)
+            Group {
+                if model.effectiveBackdrop(hasClip: model.currentClip != nil) == .turntable {
+                    // Tourne-disque : la pochette devient l'étiquette d'un vinyle qui tourne.
+                    TurntableView(artwork: model.nowPlayingArtwork, isPlaying: player.isPlaying,
+                                  isActive: model.isWindowVisible, reduceMotion: reduceMotion,
+                                  accent: (model.palette.first ?? MeshBackdrop.fallback[0]).color)
+                        .matchedGeometryEffect(id: "artwork", in: playerNS)
+                        .frame(width: artSize, height: artSize)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                } else {
+                    ArtworkView(track: track, size: .large, cornerRadius: 16)
+                        .matchedGeometryEffect(id: "artwork", in: playerNS)
+                        .frame(width: artSize, height: artSize)
+                        .shadow(color: .black.opacity(0.45), radius: 34, y: 18)
+                        .scaleEffect(player.isPlaying ? 1 : 0.9)
+                        .animation(.spring(response: 0.55, dampingFraction: 0.7), value: player.isPlaying)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.bottom, 20)
 
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -117,15 +169,18 @@ struct NowPlayingPanel: View {
 
 struct ProgressSection: View {
     @Environment(AppModel.self) private var model
+    @State private var dragTime: Double?
 
     var body: some View {
         let p = model.player
+        // Pendant un glissement, les temps suivent le doigt (et pas la lecture).
+        let shown = dragTime ?? p.currentTime
         VStack(spacing: 4) {
-            ScrubBar(current: p.currentTime, duration: p.duration) { p.seek(to: $0) }
+            ScrubBar(current: p.currentTime, duration: p.duration, dragTime: $dragTime) { p.seek(to: $0) }
             HStack {
-                Text(Format.time(p.currentTime))
+                Text(Format.time(shown))
                 Spacer()
-                Text("-" + Format.time(max(0, p.duration - p.currentTime)))
+                Text("-" + Format.time(max(0, p.duration - shown)))
             }
             .font(.system(size: 11, weight: .medium))
             .monospacedDigit()
@@ -137,15 +192,15 @@ struct ProgressSection: View {
 struct ScrubBar: View {
     let current: Double
     let duration: Double
+    @Binding var dragTime: Double?
     let onSeek: (Double) -> Void
-    @State private var dragValue: Double?
     @State private var hovering = false
 
     var body: some View {
         GeometryReader { geo in
-            let value = dragValue ?? current
+            let value = dragTime ?? current
             let progress = duration > 0 ? min(1, max(0, value / duration)) : 0
-            let active = hovering || dragValue != nil
+            let active = hovering || dragTime != nil
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.22))
                 Capsule().fill(.white.opacity(active ? 1 : 0.85))
@@ -157,17 +212,20 @@ struct ScrubBar: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        dragValue = min(1, max(0, v.location.x / max(1, geo.size.width))) * duration
+                        dragTime = min(1, max(0, v.location.x / max(1, geo.size.width))) * duration
                     }
                     .onEnded { v in
                         let t = min(1, max(0, v.location.x / max(1, geo.size.width))) * duration
                         onSeek(t)
-                        dragValue = nil
+                        dragTime = nil
                     }
             )
             .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
         }
         .frame(height: 18)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue(Format.time(dragTime ?? current))
     }
 }
 
@@ -337,6 +395,7 @@ private struct SyncedLyricsList: View {
 }
 
 private struct LyricLineView: View {
+    @Environment(AppModel.self) private var model
     let line: LyricLine
     let distance: Int
     @State private var hovering = false
@@ -345,12 +404,13 @@ private struct LyricLineView: View {
         let isActive = distance == 0
         let isPast = distance < 0
         Text(line.text.isEmpty ? "♪" : line.text)
-            .font(.system(size: 30, weight: .bold))
+            .font(.system(size: 30 * model.settings.data.lyricsScale, weight: .bold))
             .foregroundStyle(.white.opacity(isActive ? 1 : (isPast ? 0.28 : 0.38)))
             .blur(radius: isActive || hovering ? 0 : min(Double(abs(distance)) * 0.55, 2.2))
             .scaleEffect(isActive ? 1 : 0.93, anchor: .leading)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+            .shadow(color: .black.opacity(isActive ? 0.35 : 0), radius: 10, y: 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 9)
             .padding(.horizontal, 14)
@@ -366,6 +426,7 @@ private struct LyricLineView: View {
 }
 
 struct PlainLyricsView: View {
+    @Environment(AppModel.self) private var model
     let lines: [LyricLine]
 
     var body: some View {
@@ -378,7 +439,7 @@ struct PlainLyricsView: View {
                     .padding(.bottom, 8)
                 ForEach(lines) { line in
                     Text(line.text.isEmpty ? " " : line.text)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 22 * model.settings.data.lyricsScale, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

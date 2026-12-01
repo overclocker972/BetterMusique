@@ -215,5 +215,9 @@ enum AppPaths {
     static var playlists: URL { supportDirectory.appendingPathComponent("playlists.json") }
     static var playbackState: URL { supportDirectory.appendingPathComponent("playback.json") }
     static var recents: URL { supportDirectory.appendingPathComponent("recents.json") }
+    static var settings: URL { supportDirectory.appendingPathComponent("settings.json") }
+    static var loudnessCache: URL { supportDirectory.appendingPathComponent("loudness-cache.json") }
+    /// Partagé avec l'économiseur d'écran (état « À l'écoute » + pochette).
+    static var screenSaverDirectory: URL { supportDirectory.appendingPathComponent("ScreenSaver", isDirectory: true) }
     static var backupsDirectory: URL { supportDirectory.appendingPathComponent("Sauvegardes", isDirectory: true) }
 }

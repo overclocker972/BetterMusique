@@ -3,19 +3,83 @@ import SwiftUI
 
 // MARK: - Liquid Glass (macOS 26)
 
+private struct GlassIntensityKey: EnvironmentKey {
+    static let defaultValue: Double = 0.5
+}
+
+extension EnvironmentValues {
+    /// Intensité du verre réglée dans Réglages ▸ Apparence (0 = transparent, 1 = opaque, 0,5 = macOS).
+    var glassIntensity: Double {
+        get { self[GlassIntensityKey.self] }
+        set { self[GlassIntensityKey.self] = newValue }
+    }
+}
+
+/// Traduit l'intensité (0…1) en paramètres réels du verre.
+/// L'API Glass n'a pas de « densité » : on combine
+///  - la variante de verre (.clear en dessous de 0,4, .regular au-dessus),
+///  - un voile de la couleur de fond posé sur le verre (lisibilité garantie aux deux extrémités),
+///  - la teinte des boutons.
+/// La courbe est continue et douce : 0,5 = exactement le verre standard de macOS.
+enum GlassMetrics {
+    static let clearThreshold = 0.4
+
+    static func usesClear(_ t: Double) -> Bool { t < clearThreshold }
+
+    /// Opacité du voile sur le verre.
+    static func veil(_ t: Double) -> Double {
+        let t = min(1, max(0, t))
+        if t < clearThreshold {
+            // Verre clair : léger voile qui assure le contraste du texte (0,10 → 0,24).
+            return 0.10 + (t / clearThreshold) * 0.14
+        }
+        // Verre normal : rien à 0,5, puis montée progressive jusqu'à presque opaque.
+        let x = max(0, (t - 0.5) / 0.5)
+        return 0.9 * x * x * (3 - 2 * x)
+    }
+
+    /// Voile du fond de la barre latérale (système) : seulement vers « Opaque ».
+    static func sidebarVeil(_ t: Double) -> Double { max(0, (t - 0.5) / 0.5) * 0.8 }
+
+    static func glass(_ t: Double, tint: Color? = nil, interactive: Bool = false) -> Glass {
+        (usesClear(t) ? Glass.clear : Glass.regular).tint(tint).interactive(interactive)
+    }
+
+    /// Verre d'un bouton : même variante + voile sous forme de teinte neutre.
+    static func buttonGlass(_ t: Double) -> Glass {
+        let v = veil(t)
+        return (usesClear(t) ? Glass.clear : Glass.regular)
+            .tint(v > 0.01 ? Color(nsColor: .windowBackgroundColor).opacity(v * 0.9) : nil)
+            .interactive()
+    }
+}
+
 extension View {
-    /// Surface en verre ; respecte « Réduire la transparence » (fond opaque à la place).
+    /// Surface en verre ; respecte « Réduire la transparence » (fond opaque à la place)
+    /// et l'intensité choisie dans les Réglages.
     func glassSurface<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
         modifier(GlassSurfaceModifier(shape: shape, interactive: interactive, tint: tint))
     }
 
-    @ViewBuilder
     func glassButton(prominent: Bool = false) -> some View {
-        if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+        modifier(GlassButtonModifier(prominent: prominent))
     }
 
     func glassMorphID(_ id: String, in namespace: Namespace.ID) -> some View {
         glassEffectID(id, in: namespace)
+    }
+}
+
+private struct GlassButtonModifier: ViewModifier {
+    let prominent: Bool
+    @Environment(\.glassIntensity) private var intensity
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.glass(GlassMetrics.buttonGlass(intensity)))
+        }
     }
 }
 
@@ -24,6 +88,7 @@ private struct GlassSurfaceModifier<S: Shape>: ViewModifier {
     let interactive: Bool
     let tint: Color?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.glassIntensity) private var intensity
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -31,7 +96,10 @@ private struct GlassSurfaceModifier<S: Shape>: ViewModifier {
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
         } else {
-            content.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            let veil = GlassMetrics.veil(intensity)
+            content
+                .background(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(veil)))
+                .glassEffect(GlassMetrics.glass(intensity, tint: tint, interactive: interactive), in: shape)
         }
     }
 }
@@ -192,40 +260,9 @@ struct AnimatedMeshBackground: View {
     var isActive = true
 
     var body: some View {
-        let c = (palette.isEmpty ? ColorExtractor.fallback : palette).map(\.color)
-        let k = { (i: Int) in c[i % c.count] }
-        let colors: [Color] = [k(0), k(1), k(2), k(3), k(4), k(0), k(2), k(1), k(3)]
-        GeometryReader { geo in
-            let side = (geo.size.width * geo.size.width + geo.size.height * geo.size.height).squareRoot() * 1.05
-            Group {
-                if reduceMotion {
-                    MeshGradient(width: 3, height: 3, points: Self.points(0), colors: colors, smoothsColors: true)
-                        .frame(width: side, height: side)
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isActive)) { context in
-                        let t = context.date.timeIntervalSinceReferenceDate
-                        MeshGradient(width: 3, height: 3, points: Self.points(t), colors: colors, smoothsColors: true)
-                            .frame(width: side, height: side)
-                            .rotationEffect(.degrees((t * 4).truncatingRemainder(dividingBy: 360)))
-                    }
-                }
-            }
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-            .blur(radius: 60)
-        }
-        .overlay(Color.black.opacity(dim))
-        .clipped()
-        .id(palette)
-        .transition(.opacity)
-    }
-
-    static func points(_ t: Double) -> [SIMD2<Float>] {
-        func w(_ speed: Double, _ phase: Double, _ amp: Double) -> Float { Float(sin(t * speed + phase) * amp) }
-        return [
-            [0, 0], [0.5 + w(0.31, 0, 0.22), 0], [1, 0],
-            [0, 0.5 + w(0.27, 1, 0.22)], [0.5 + w(0.23, 2, 0.28), 0.5 + w(0.19, 3, 0.28)], [1, 0.5 + w(0.29, 4, 0.22)],
-            [0, 1], [0.5 + w(0.21, 5, 0.22), 1], [1, 1]
-        ]
+        MeshBackdrop(palette: palette, animate: isActive && !reduceMotion, dim: dim)
+            .id(palette)
+            .transition(.opacity)
     }
 }
 

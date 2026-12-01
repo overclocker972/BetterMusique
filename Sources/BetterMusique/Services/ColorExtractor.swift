@@ -1,20 +1,9 @@
 import CoreGraphics
 import SwiftUI
 
-struct RGBColor: Sendable, Hashable {
-    var r: Double, g: Double, b: Double
-    var color: Color { Color(red: r, green: g, blue: b) }
-}
-
 /// Extrait les couleurs dominantes d'une pochette pour le fond animé.
 enum ColorExtractor {
-    static let fallback: [RGBColor] = [
-        RGBColor(r: 0.93, g: 0.24, b: 0.42),
-        RGBColor(r: 0.55, g: 0.20, b: 0.78),
-        RGBColor(r: 0.98, g: 0.45, b: 0.36),
-        RGBColor(r: 0.28, g: 0.22, b: 0.62),
-        RGBColor(r: 0.78, g: 0.18, b: 0.55)
-    ]
+    static let fallback: [RGBColor] = MeshBackdrop.fallback
 
     static func palette(from image: CGImage, count: Int = 5) -> [RGBColor] {
         let size = 40

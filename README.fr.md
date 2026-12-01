@@ -32,10 +32,12 @@
 ## 📖 Sommaire
 
 - [Comment ça marche](#-comment-ça-marche)
+- [Nouveautés de la 1.1](#-nouveautés-de-la-11)
 - [Pourquoi BetterMusique ?](#-pourquoi-bettermusique-)
 - [Mises à jour fréquentes](#-mises-à-jour-fréquentes)
 - [Installation](#-installation)
 - [Utiliser BetterMusique avec Downtify](#-utiliser-bettermusique-avec-downtify)
+- [Écran verrouillé et économiseur d'écran](#-écran-verrouillé-et-économiseur-décran)
 - [Compiler depuis les sources](#️-compiler-depuis-les-sources)
 - [Contribuer et signaler un bug](#-contribuer-et-signaler-un-bug)
 - [Licence](#-licence)
@@ -49,7 +51,8 @@
 3. Il **surveille le dossier en permanence** : chaque nouvelle musique apparaît automatiquement, en quelques secondes.
 4. Les nouveaux morceaux arrivent dans **Général**, ta boîte de réception. Dès que tu ranges un morceau dans une playlist, il quitte Général.
 5. Tes **playlists sont sauvegardées automatiquement** et retrouvées à chaque lancement.
-6. Clique sur la **bulle du mini-lecteur** pour ouvrir le **lecteur plein écran** : dégradé animé aux couleurs de la pochette et **paroles synchronisées** qui défilent avec la musique.
+6. Clique sur la **bulle du mini-lecteur** pour ouvrir le **lecteur plein écran** : **paroles synchronisées** qui défilent avec la musique, sur le fond de ton choix (dégradé animé, tourne-disque, clip vidéo ou pochette animée).
+7. Tout se règle dans **BetterMusique ▸ Réglages… (⌘,)** : égaliseur, intensité du Liquid Glass, fond du lecteur, économiseur d'écran…
 
 <p align="center">
   <img src="docs/screenshots/general.png" alt="Général, la boîte de réception des nouveaux morceaux" width="410">
@@ -62,17 +65,41 @@
 
 <sub>Captures réalisées avec une bibliothèque de démonstration : artistes fictifs, pochettes générées et paroles originales.</sub>
 
+## 🆕 Nouveautés de la 1.1
+
+- ⚙️ **Fenêtre Réglages (⌘,)** en Liquid Glass, 7 onglets : Général, Apparence, Audio, Lecteur, Bibliothèque, Écran verrouillé, À propos. Chaque réglage s'applique immédiatement.
+- 🫧 **Intensité du Liquid Glass** : un curseur de « Transparent » à « Opaque » pour tout le verre de l'app, avec aperçu en direct.
+- 🎚️ **Égaliseur 10 bandes** (32 Hz → 16 kHz, ±12 dB) + préampli, **16 préréglages** (Bass Boost, Voix, Rock, Hip-Hop/Rap, Électro, Hardtek/Techno, Nuit, Casque…) et tes **propres préréglages**. Accès rapide depuis le lecteur (⌥⌘E). Changement sans coupure ni craquement.
+- 🔀 **Fondu enchaîné** (0 à 12 s, sauf entre deux morceaux d'un même album si tu veux) et **normalisation du volume** — l'enchaînement sans blanc est conservé.
+- 🖼️ **4 fonds pour le lecteur plein écran** : dégradé animé, **tourne-disque** (vinyle qui tourne avec la pochette en étiquette, bras qui se pose et se lève), **clip vidéo** Downtify (muet, calé sur la musique) et **pochette animée** (lent zoom « Ken Burns » qui respire au rythme de la musique). Paroles masquables, taille réglable.
+- 🌙 **Économiseur d'écran « BetterMusique »** : tourne-disque, paroles synchronisées ou animation, mis à jour en direct ; une horloge et la dernière pochette quand rien ne joue.
+
+<p align="center">
+  <img src="docs/screenshots/player-turntable.png" alt="Lecteur plein écran : tourne-disque" width="410">
+  <img src="docs/screenshots/player-clip.png" alt="Lecteur plein écran : clip vidéo en fond" width="410">
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings-equalizer.png" alt="Réglages ▸ Audio : égaliseur 10 bandes" width="410">
+  <img src="docs/screenshots/settings-glass.png" alt="Réglages ▸ Apparence : intensité du Liquid Glass" width="410">
+</p>
+<p align="center">
+  <img src="docs/screenshots/player-artwork.png" alt="Lecteur plein écran : pochette animée" width="410">
+  <img src="docs/screenshots/screensaver.png" alt="Économiseur d'écran BetterMusique" width="410">
+</p>
+
 ## ✨ Pourquoi BetterMusique ?
 
 - ⚡ Mise à jour **en temps réel** du dossier (Apple Music ne le fait pas)
 - 📥 **Général** : une boîte de réception pour trier facilement les nouveaux morceaux
 - 🏠 **Accueil** avec tes playlists en grandes cartes, comme Spotify ou Deezer
 - 🎤 **Paroles synchronisées** qui défilent (fichiers `.lrc` ou paroles intégrées)
-- 🎨 Lecteur plein écran avec **dégradé animé** aux couleurs de l'album
-- 🫧 Design **Liquid Glass** natif macOS 26
+- 🎨 Lecteur plein écran avec **4 fonds** : dégradé animé, tourne-disque, clip vidéo, pochette animée
+- 🎚️ **Égaliseur 10 bandes** avec préréglages, **fondu enchaîné**, **normalisation du volume**
+- 🌙 **Économiseur d'écran** qui montre le morceau en cours quand le Mac est inactif ou verrouillé
+- 🫧 Design **Liquid Glass** natif macOS 26, avec un curseur d'intensité du verre
 - 🔒 **100 % local** : aucun compte, aucune pub, aucune donnée envoyée sur Internet — tes fichiers ne sont jamais modifiés ni déplacés
 - 🎵 Formats : **MP3, M4A, FLAC, OGG, Opus** (et aussi AAC, ALAC, WAV, AIFF)
-- ⌨️ Touches multimédia du clavier, Centre de contrôle, raccourcis (Espace, ⌘→ / ⌘←, ⌘P, ⌘N, ⌘L…)
+- ⌨️ Touches multimédia du clavier, Centre de contrôle et écran verrouillé (pochette haute qualité), raccourcis (Espace, ⌘→ / ⌘←, ⌘P, ⌘N, ⌘L, ⌘F, ⌥⌘E…)
 - 🆓 **Gratuit et open source** (MIT)
 
 ## 🔄 Mises à jour fréquentes
@@ -144,6 +171,7 @@ Ouvre <http://localhost:8000> et connecte-toi avec `admin` / `downtify`. Puis **
 - Format : **MP3 ou M4A** (compatibilité maximale).
 - Laisse **« Organize by artist/album »** activé.
 - Garde les **paroles** activées (fichiers `.lrc`) pour avoir les paroles synchronisées dans BetterMusique.
+- 🎬 **Clips vidéo** (facultatif) : dans **Settings → Downloads & files → Music videos**, active le téléchargement des clips au format **MP4**. Downtify enregistre le clip à côté du morceau sous le nom `<nom du morceau>-video.mp4`.
 
 ### Étape 5 — Télécharger
 
@@ -154,6 +182,24 @@ Colle un lien de **titre, d'album ou de playlist**. Si un morceau est introuvabl
 - Au premier lancement, choisis **`~/Documents/Musique`** (Documents ▸ Musique).
 - Les morceaux apparaissent **automatiquement dans Général** dès qu'ils sont téléchargés.
 - Les playlists Downtify (fichiers `.m3u`) sont **importées automatiquement** comme playlists BetterMusique (les `.m3u` ne sont jamais modifiés).
+- Les **clips** (`…-video.mp4`, ou `.mov` / `.m4v`) ne sont jamais ajoutés comme morceaux : choisis le fond **Clip vidéo** dans **Réglages ▸ Lecteur** pour les voir en grand derrière les paroles, sans le son, synchronisés avec la musique. S'il n'y a pas de clip, BetterMusique utilise le fond de secours de ton choix.
+
+## 🌙 Écran verrouillé et économiseur d'écran
+
+Une app ne peut pas dessiner sur l'écran de verrouillage de macOS lui-même. BetterMusique fait donc deux choses :
+
+- Il envoie à macOS les **infos « À l'écoute » complètes** (titre, artiste, album, pochette haute qualité, progression) : le lecteur de l'écran verrouillé et du Centre de contrôle les affiche automatiquement.
+- Il fournit un **économiseur d'écran « BetterMusique »** qui montre la musique en grand (tourne-disque, paroles synchronisées ou animation) quand le Mac est inactif ou verrouillé.
+
+Pour l'utiliser :
+
+1. **Réglages ▸ Écran verrouillé** : choisis le mode, puis clique **Installer l'économiseur d'écran**.
+2. **Réglages Système ▸ Économiseur d'écran** : choisis **BetterMusique** (dans « Autre »).
+3. **Réglages Système ▸ Écran de verrouillage** : « Démarrer l'économiseur d'écran lorsque l'ordinateur est inactif » + « Exiger un mot de passe après le démarrage de l'économiseur d'écran ».
+
+<p align="center">
+  <img src="docs/screenshots/screensaver-lyrics.png" alt="Économiseur d'écran : paroles synchronisées" width="820">
+</p>
 
 > ⚖️ Chacun est responsable de respecter le droit d'auteur et les lois de son pays sur le téléchargement de contenus.
 
@@ -177,7 +223,8 @@ Autres scripts :
 | `scripts/build.sh` | tests → compilation Release → **installation dans /Applications** (`--no-install` pour compiler seulement, `--no-tests` pour sauter les tests) |
 | `scripts/dev-build.sh` | `swift build` rapide (debug ou release) |
 | `scripts/make-dmg.sh [version]` | app universelle, signature ad hoc, `.dmg` « glisser dans Applications » et son SHA-256 |
-| `scripts/make-demo-library.swift <dossier>` | génère une bibliothèque de démo libre de droits (morceaux fictifs, pochettes, paroles, playlists) |
+| `scripts/make-demo-library.swift <dossier>` | génère une bibliothèque de démo libre de droits (morceaux fictifs, pochettes, paroles, playlists, deux clips vidéo) |
+| `scripts/build_saver.sh <dossier> [universal]` | compile l'économiseur d'écran `BetterMusique.saver` (inclus automatiquement dans l'app) |
 
 **Essayer sans toucher à tes propres données :** deux variables d'environnement isolent complètement l'app.
 
@@ -187,9 +234,10 @@ BM_MUSIC_DIR=/tmp/bm-demo BM_SUPPORT_DIR=$(mktemp -d) build/BetterMusique.app/Co
 ```
 
 - `BM_MUSIC_DIR` — dossier musique à utiliser (jamais mémorisé).
-- `BM_SUPPORT_DIR` — emplacement des playlists, du cache et des sauvegardes (normalement `~/Library/Application Support/BetterMusique/`).
+- `BM_SUPPORT_DIR` — emplacement des playlists, des réglages, du cache et des sauvegardes (normalement `~/Library/Application Support/BetterMusique/`).
+- `BM_MUTE=1` — aucun son (tests, démonstrations).
 
-**Organisation du code :** `Sources/BetterMusique/Models` (morceaux, albums, playlists) · `Services` (scanner + FSEvents, cache, pochettes, paroles LRC, playlists + sauvegardes, import Downtify, lecteur) · `Views` (interface SwiftUI) · `Tests/BetterMusiqueTests` (tests unitaires). `project.yml` permet de générer un projet Xcode avec [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+**Organisation du code :** `Sources/BetterMusique/Models` (morceaux, albums, playlists) · `Services` (scanner + FSEvents, cache, pochettes, paroles LRC, playlists + sauvegardes, import Downtify, moteur audio AVAudioEngine + égaliseur, réglages) · `Views` (interface SwiftUI) · `Shared` (tourne-disque et fonds animés, partagés avec l'économiseur) · `ScreenSaver` (économiseur d'écran) · `Tests/BetterMusiqueTests` (tests unitaires). `project.yml` permet de générer un projet Xcode avec [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ## 🤝 Contribuer et signaler un bug
 

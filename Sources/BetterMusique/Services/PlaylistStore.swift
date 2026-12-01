@@ -40,6 +40,9 @@ final class PlaylistStore {
     var isReadOnly: Bool { loadProblem != nil }
 
     /// Fournit titre/artiste/durée d'un morceau présent, pour les mémoriser dans la playlist.
+    /// Appelé après chaque modification (pour rafraîchir la recherche).
+    @ObservationIgnored var onChanged: (@MainActor () -> Void)?
+
     @ObservationIgnored var snapshotProvider: (@MainActor (String) -> TrackSnapshot?)?
 
     @ObservationIgnored let fileURL: URL
@@ -222,6 +225,7 @@ final class PlaylistStore {
         rebuildMembership()
         revision &+= 1
         save()
+        onChanged?()
     }
 
     private func rebuildMembership() {

@@ -5,7 +5,8 @@
 //
 // Puis : BM_MUSIC_DIR=<dossier> BM_SUPPORT_DIR=$(mktemp -d) open -n build/BetterMusique.app
 // (ou lancer directement build/BetterMusique.app/Contents/MacOS/BetterMusique avec ces variables ;
-// BM_DEBUG_SNAPSHOTS=<dossier> BM_DEBUG_SHOWCASE=1 en plus refait les captures du README)
+// BM_DEBUG_SNAPSHOTS=<dossier> BM_DEBUG_SHOWCASE=1 BM_MUTE=1 en plus refait les captures du README ;
+// deux morceaux ont un clip « -video.mp4 » pour tester le fond « Clip vidéo »)
 import AVFoundation
 import AppKit
 import Foundation
@@ -112,6 +113,44 @@ func tag(_ src: URL, to dst: URL, title: String, album: Album, number: Int, art:
     try await export.export(to: dst, as: .m4a)
 }
 
+/// Clip vidéo de démo (H.264, sans son), nommé comme Downtify : « <morceau>-video.mp4 ».
+func writeClip(to url: URL, seconds: Double, colors: (NSColor, NSColor)) throws {
+    try? fm.removeItem(at: url)
+    let w = 640, h = 360, fps = 24
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+    writer.add(input)
+    writer.startWriting(); writer.startSession(atSourceTime: .zero)
+    let c1 = colors.0.usingColorSpace(.deviceRGB)!, c2 = colors.1.usingColorSpace(.deviceRGB)!
+    for f in 0..<Int(seconds * Double(fps)) {
+        while !input.isReadyForMoreMediaData { usleep(1000) }
+        var pb: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pb)
+        guard let pb else { continue }
+        CVPixelBufferLockBaseAddress(pb, [])
+        let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        let t = Double(f) / Double(fps)
+        let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [c1.cgColor, c2.cgColor] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: Double(h) * (0.5 + 0.5 * sin(t / 3))), end: CGPoint(x: Double(w), y: 0), options: [])
+        for k in 0..<8 {
+            let x = Double(w) * (0.5 + 0.42 * sin(t * (0.35 + Double(k) * 0.12) + Double(k)))
+            let y = Double(h) * (0.5 + 0.38 * cos(t * (0.3 + Double(k) * 0.1) + Double(k) * 2))
+            let r = 26 + 22 * sin(t * 2 + Double(k))
+            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.18 + 0.04 * Double(k % 3)))
+            ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)))
+    }
+    input.markAsFinished()
+    let done = DispatchSemaphore(value: 0)
+    writer.finishWriting { done.signal() }
+    done.wait()
+}
+
 let lyrics: [String: [String]] = [
     "Northern Lights": ["Cold air on the window", "We count the stars out loud", "Every light is a promise", "Painted over the clouds",
                         "Northern lights, northern lights", "Hold the night a little longer", "Northern lights, northern lights",
@@ -147,6 +186,9 @@ for (ai, album) in albums.enumerated() {
                 lrc += String(format: "[%02d:%02d.00]%@\n", s / 60, s % 60, line)
             }
             try lrc.write(to: dir.appendingPathComponent(name + ".lrc"), atomically: true, encoding: .utf8)
+        }
+        if ["Northern Lights", "Last Train Home"].contains(title) {
+            try writeClip(to: dir.appendingPathComponent(name + "-video.mp4"), seconds: Double(95 + ti * 17), colors: album.colors)
         }
         let rel = "../\(album.artist)/\(album.title)/\(name).m4a"
         switch (ai, ti) {
