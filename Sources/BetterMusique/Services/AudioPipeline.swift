@@ -206,6 +206,8 @@ final class AudioPipeline: @unchecked Sendable {
         /// Fichier illisible.
         case failed(UInt64)
         case duration(UInt64, Double)
+        /// La sortie audio refuse de démarrer (après plusieurs essais) : la lecture est mise en pause.
+        case outputUnavailable
     }
 
     static let bandFrequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -256,6 +258,9 @@ final class AudioPipeline: @unchecked Sendable {
     private var fadeDuration: Double = 0
     private var timer: DispatchSourceTimer?
     private var idleSince: Date?
+    private var startAttempts = 0
+    /// Moteur mis en veille après une longue pause : morceau et position exacte à reprendre.
+    private var suspended: (req: Request, seconds: Double)?
     private var eqTarget: (enabled: Bool, bands: [Float], preamp: Float) = (false, Array(repeating: 0, count: 10), 0)
     private var eqRampTask: DispatchWorkItem?
     private var normalizing = false
@@ -266,6 +271,8 @@ final class AudioPipeline: @unchecked Sendable {
     private let lock = NSLock()
     private var snap = Snapshot()
     private var level: Float = 0
+    /// Dernière position valide (id, secondes), si l'horloge de rendu est momentanément indisponible.
+    private var lastGood: (id: UInt64, seconds: Double)?
 
     private let chunk: AVAudioFrameCount
     private static let buffersAhead = 4
@@ -326,12 +333,17 @@ final class AudioPipeline: @unchecked Sendable {
 
     func seek(to seconds: Double) {
         queue.async {
+            if let susp = self.suspended {
+                self.suspended = (susp.req, max(0, seconds))
+                self.updateSnapshot(frozen: max(0, seconds), id: susp.req.id)
+                return
+            }
             guard let cur = self.current else { return }
             self.doStart(cur.req, at: seconds, play: self.playing, announce: false)
         }
     }
 
-    func stop() { queue.async { self.hardStop(); self.updateSnapshot() } }
+    func stop() { queue.async { self.hardStop(); self.suspended = nil; self.updateSnapshot() } }
 
     func setVolume(_ v: Float) {
         queue.async { if !self.muted { self.engine.mainMixerNode.outputVolume = max(0, min(1, v)) } }
@@ -390,10 +402,16 @@ final class AudioPipeline: @unchecked Sendable {
         guard let id = s.id else { return nil }
         if let frozen = s.frozen { return (id, frozen) }
         let node = nodes[s.node]
+        // Pas d'horloge de rendu valide (moteur en cours de démarrage…) : position inconnue,
+        // l'appelant garde la dernière connue plutôt qu'une valeur fausse.
         guard let nt = node.lastRenderTime, nt.isSampleTimeValid,
-              let pt = node.playerTime(forNodeTime: nt) else { return (id, Double(s.startFrame) / s.rate) }
+              let pt = node.playerTime(forNodeTime: nt) else {
+            return lock.withLock { lastGood?.id == id ? lastGood : nil }
+        }
         let frame = s.startFrame + max(0, pt.sampleTime - s.nodeBase)
-        return (id, Double(min(frame, s.length)) / s.rate)
+        let result = (id: id, seconds: Double(min(frame, s.length)) / s.rate)
+        lock.withLock { lastGood = result }
+        return result
     }
 
     // MARK: Interne
@@ -415,6 +433,7 @@ final class AudioPipeline: @unchecked Sendable {
 
     private func doStart(_ req: Request, at seconds: Double, play: Bool, announce: Bool) {
         hardStop()
+        suspended = nil
         guard let dec = makeDecoder(req.url) else {
             playing = false
             updateSnapshot()
@@ -447,16 +466,42 @@ final class AudioPipeline: @unchecked Sendable {
         }
     }
 
+    /// Démarre la sortie audio. macOS la refuse parfois un court instant (erreur kAUStartIO) :
+    /// on réessaie pendant ~2 s, puis on abandonne proprement (pause + message) au lieu de faire semblant de jouer.
     private func startEngineAndNodes() {
         if !engine.isRunning {
-            do { try engine.start() } catch { NSLog("BetterMusique: moteur audio indisponible: \(error)") }
+            do {
+                try engine.start()
+            } catch {
+                startAttempts += 1
+                if startAttempts <= 8 {
+                    queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                        guard let self, self.playing else { return }
+                        self.startEngineAndNodes()
+                    }
+                } else {
+                    NSLog("BetterMusique: sortie audio indisponible: \(error)")
+                    startAttempts = 0
+                    let pos = position()?.seconds
+                    playing = false
+                    idleSince = Date()
+                    updateSnapshot(frozen: pos)
+                    onEvent?(.outputUnavailable)
+                }
+                return
+            }
         }
-        guard engine.isRunning else { return }
+        startAttempts = 0
         for s in [current, follower, fading] { if let s { nodes[s.node].play() } }
         idleSince = nil
     }
 
     private func doPlay() {
+        if let susp = suspended {
+            // Reprise après mise en veille : on repart proprement de la position mémorisée.
+            doStart(susp.req, at: susp.seconds, play: true, announce: false)
+            return
+        }
         guard current != nil else { return }
         playing = true
         startEngineAndNodes()
@@ -541,9 +586,11 @@ final class AudioPipeline: @unchecked Sendable {
         }
     }
 
-    private func updateSnapshot(frozen: Double? = nil) {
+    private func updateSnapshot(frozen: Double? = nil, id: UInt64? = nil) {
         let s: Snapshot
-        if let c = current {
+        if current == nil, let id, let frozen {
+            s = Snapshot(id: id, rate: format.sampleRate, frozen: frozen)
+        } else if let c = current {
             s = Snapshot(id: c.req.id, node: c.node, nodeBase: c.nodeBase, startFrame: c.startFrame,
                          length: c.decoder.lengthFrames, rate: format.sampleRate, frozen: frozen)
         } else {
@@ -580,9 +627,16 @@ final class AudioPipeline: @unchecked Sendable {
             }
         }
         // Moteur en pause prolongée : on le met en veille (économie d'énergie).
-        if !playing, let idle = idleSince, Date().timeIntervalSince(idle) > 8, engine.isRunning {
-            engine.pause()
+        if !playing, let idle = idleSince, Date().timeIntervalSince(idle) > 8 {
             idleSince = nil
+            if let cur = current {
+                let pos = lock.withLock { snap.frozen } ?? Double(cur.startFrame) / format.sampleRate
+                let req = cur.req
+                hardStop()
+                suspended = (req, pos)
+                updateSnapshot(frozen: pos, id: req.id)
+            }
+            if engine.isRunning { engine.stop() }
         }
         if !playing && fadeStart == nil && idleSince == nil {
             timer?.cancel()

@@ -52,6 +52,7 @@ final class AppModel {
     let settings = AppSettings()
     let loudness = LoudnessStore()
     let saver = ScreenSaverBridge()
+    let online = OnlineMusicStore()
 
     var route: Route? = .home {
         didSet {
@@ -309,6 +310,11 @@ final class AppModel {
         }
         player.onTrackStarted = { [weak self] track in self?.library.markSeen([track.path]) }
         player.onPlaybackError = { [weak self] track in self?.playbackFailed(track) }
+        player.onOutputUnavailable = { [weak self] in
+            self?.showToast("Sortie audio indisponible : réessayez (ou vérifiez le son dans Réglages Système)",
+                            symbol: "speaker.slash.fill", actionLabel: nil, isError: true)
+        }
+        setUpOnline()
         if let url = access.restore() { openLibrary(url) }
         DebugDriver.startIfRequested(self)
     }

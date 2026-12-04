@@ -20,6 +20,7 @@ extension AppModel {
         if let old, old.importDowntifyPlaylists != new.importDowntifyPlaylists, new.importDowntifyPlaylists, let root = library.root {
             downtify.scheduleScan(root: root, delay: 0) { [weak self] in self?.rescheduleSync() }
         }
+        if !new.onlineSearchEnabled, route == .online { route = .home }
         if old?.screenSaverMode != new.screenSaverMode || old?.shareWithScreenSaver != new.shareWithScreenSaver {
             publishNowPlaying(force: true)
         }

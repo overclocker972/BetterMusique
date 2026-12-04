@@ -5,11 +5,21 @@ import Foundation
 final class TempDir {
     let url: URL
     init(_ name: String = "bm") {
-        url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        url = TempDir.base.appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
     deinit { try? FileManager.default.removeItem(at: url) }
+
+    /// Avec scripts/test.sh : sous BM_SUPPORT_DIR (effacé à la fin, même si une écriture tardive
+    /// recrée un dossier) ; sinon dans le dossier temporaire de macOS.
+    static let base: URL = {
+        if let s = ProcessInfo.processInfo.environment["BM_SUPPORT_DIR"], !s.isEmpty {
+            let u = URL(fileURLWithPath: s, isDirectory: true).appendingPathComponent("tmp", isDirectory: true)
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            return u
+        }
+        return FileManager.default.temporaryDirectory
+    }()
 
     func file(_ rel: String) -> URL { url.appendingPathComponent(rel) }
 

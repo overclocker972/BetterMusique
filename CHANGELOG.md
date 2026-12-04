@@ -4,6 +4,24 @@ All notable changes to BetterMusique are listed here. / Toutes les évolutions n
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] — 2026-12-04
+
+### Added / Ajouté
+- 🌐 **Search online** (new sidebar page): type a song title, BetterMusique searches **YouTube** (and **SoundCloud** as a backup) in the background with [yt-dlp](https://github.com/yt-dlp/yt-dlp), then shows the **best result** and the other results. / **Rechercher en ligne** (nouvelle page de la barre latérale) : on tape un titre, BetterMusique cherche sur **YouTube** (et **SoundCloud** en secours) en arrière-plan avec yt-dlp, puis affiche le **meilleur résultat** et les autres.
+- 🧠 **Smart ranking**: duration, “live / remix / sped up / documentary…” words, official or “- Topic” channel, popularity. When the ranking hesitates, **Apple Intelligence** (the on-device model, offline and free) can pick the right result — it only picks a result, the tags always come from the site. / **Classement intelligent** : durée, mots « live / remix / accéléré / documentaire… », chaîne officielle ou « - Topic », popularité. Quand le classement hésite, **Apple Intelligence** (modèle sur le Mac, hors ligne, gratuit) départage — il ne fait que choisir, les tags viennent toujours du site.
+- ⬇️ **Download into your music folder**, organized like Downtify: `Artist/Album/Artist - Title.m4a` (or `.mp3`) with tags, embedded artwork, `cover.jpg` and **synced lyrics** (`.lrc` from [LRCLIB](https://lrclib.net)). “feat.” artists go into the title, so there is one folder per main artist. / **Téléchargement dans le dossier musique**, rangé comme Downtify, avec tags, pochette intégrée, `cover.jpg` et **paroles synchronisées** (LRCLIB). Les invités « feat. » vont dans le titre (un seul dossier par artiste principal).
+- 🔁 **Plan B**: if a source refuses (e.g. DRM-protected SoundCloud track, removed video), the same song is looked up on the other site automatically. / **Plan B** : si une source refuse (ex. SoundCloud protégé par DRM, vidéo supprimée), le même morceau est cherché automatiquement sur l'autre site.
+- 🔎 **“Search online”** button in the library search results; songs already in your library are marked. / Bouton **« Chercher en ligne »** dans les résultats de recherche de la bibliothèque ; les morceaux déjà présents sont signalés.
+- ⚙️ **Settings ▸ Library ▸ Search online**: show/hide the page, Apple Intelligence on/off, download the best result directly, lyrics on/off, M4A (no re-encoding) or MP3, and a check of the required tools. / **Réglages ▸ Bibliothèque ▸ Recherche en ligne** : afficher la page, Apple Intelligence, téléchargement direct du meilleur résultat, paroles, format M4A ou MP3, et vérification des outils.
+
+Requires / Nécessite : `brew install yt-dlp ffmpeg` (Node.js, if installed, is used as yt-dlp's JavaScript engine). Personal use only: please respect artists' rights. / Usage personnel : respectez les droits des artistes.
+
+### Fixed / Corrigé
+- Playback now **resumes reliably after a long pause**: the audio engine goes to sleep and restarts from the exact saved position. / La lecture **reprend correctement après une longue pause** (le moteur se met en veille et repart de la position mémorisée).
+- If macOS briefly refuses the audio output, BetterMusique retries instead of pretending to play, then pauses cleanly if it really can't. / Si macOS refuse un instant la sortie audio, BetterMusique réessaie au lieu de faire semblant de jouer, puis se met proprement en pause.
+- The position could be wrong for a moment while the audio engine was starting. / La position pouvait être fausse un instant au démarrage du moteur audio.
+- Tests: temporary folders are always deleted. / Tests : les dossiers temporaires sont toujours effacés.
+
 ## [1.1.0] — 2026-12-01
 
 ### Added / Ajouté

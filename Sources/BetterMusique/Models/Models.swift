@@ -154,6 +154,8 @@ enum Route: Hashable, Sendable {
     case home
     case general
     case library
+    /// Recherche en ligne (YouTube / SoundCloud) et téléchargements.
+    case online
     case playlist(UUID)
 }
 

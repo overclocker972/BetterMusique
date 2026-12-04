@@ -70,11 +70,38 @@ enum DebugDriver {
 
     private static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 
+    /// « Rechercher en ligne » : vraie recherche (réseau) ; le téléchargement va dans le dossier de démo (BM_MUSIC_DIR).
+    private static func onlineScenario(_ model: AppModel, query: String, out: URL) async {
+        guard model.access.isTemporaryOverride else { log("refusé : BM_MUSIC_DIR doit pointer vers une bibliothèque de démo"); return }
+        model.route = .online
+        await wait(1.2); snap("online-0-vide", out)
+        model.online.search(query)
+        for _ in 0..<120 where model.online.isSearching { await wait(0.25) }
+        await wait(0.6); snap("online-1-resultats", out)
+        for _ in 0..<120 where model.online.bestSource == .thinking { await wait(0.25) }
+        await wait(1.5); snap("online-2-choix", out)
+        guard let best = model.online.best else { log("aucun résultat"); return }
+        model.online.download(best)
+        for _ in 0..<80 {
+            if case .downloading(let p)? = model.online.state(for: best), p > 0.3 { break }
+            await wait(0.25)
+        }
+        snap("online-3-telechargement", out)
+        for _ in 0..<240 where model.online.activeDownloads > 0 { await wait(0.25) }
+        await wait(3.5); snap("online-4-termine", out)
+        log("téléchargements : \(model.online.downloads.map { "\($0.state)" })")
+    }
+
     private static func run(_ model: AppModel, out: URL) async {
         for _ in 0..<60 where !model.library.hasLoaded { await wait(0.25) }
         await wait(2)
         log("au démarrage : \(model.playlists.playlists.count) playlists [\(model.playlists.playlists.map(\.name).joined(separator: ", "))], morceau restauré : \(model.player.current?.title ?? "aucun") à \(Int(model.player.currentTime)) s, file de \(model.player.queue.count)")
         if ProcessInfo.processInfo.environment["BM_DEBUG_STARTUP_ONLY"] != nil { NSApp.terminate(nil); return }
+        if let query = ProcessInfo.processInfo.environment["BM_DEBUG_ONLINE"] {
+            await onlineScenario(model, query: query, out: out)
+            NSApp.terminate(nil)
+            return
+        }
         if ProcessInfo.processInfo.environment["BM_DEBUG_SHOWCASE"] != nil {
             await showcase(model, out: out)
             NSApp.terminate(nil)

@@ -32,6 +32,7 @@
 ## 📖 Contents
 
 - [How it works](#-how-it-works)
+- [What's new in 1.2: search online](#-whats-new-in-12-search-online)
 - [What's new in 1.1](#-whats-new-in-11)
 - [Why BetterMusique?](#-why-bettermusique)
 - [Frequent updates](#-frequent-updates)
@@ -65,6 +66,20 @@
 
 <sub>Screenshots taken with a demo library: fictional artists, generated artwork and original lyrics. The interface is in French for now.</sub>
 
+## 🆕 What's new in 1.2: search online
+
+A song you don't have yet? Open **Search online** in the sidebar (or click **Search online** under the library search results) and type its title.
+
+- 🌐 BetterMusique searches **YouTube**, with **SoundCloud** as a backup, in the background with [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+- 🧠 Results are **ranked automatically** (duration, “live / remix / sped up / documentary…” words, official or “- Topic” channel, popularity). When it hesitates, **Apple Intelligence** (the on-device model, offline) picks the right one — it only picks, the tags always come from the site.
+- ⬇️ One click downloads the song **into your music folder**, organized like Downtify: `Artist/Album/Artist - Title.m4a` with tags, embedded artwork, `cover.jpg` and **synced lyrics** (`.lrc` from [LRCLIB](https://lrclib.net)). It shows up in Général like any new song.
+- 🔁 If a source refuses (DRM-protected SoundCloud track, removed video…), the same song is looked up on the other site automatically.
+- ⚙️ **Settings ▸ Library ▸ Search online**: Apple Intelligence on/off, download the best result directly, lyrics, **M4A** (no re-encoding) or **MP3**, and a check of the required tools.
+
+**Requirement:** install the tools once with [Homebrew](https://brew.sh): `brew install yt-dlp ffmpeg` (Node.js, if installed, is used as yt-dlp's JavaScript engine). Apple Intelligence is optional.
+
+> ⚖️ For personal use only: please respect artists' rights and the laws of your country.
+
 ## 🆕 What's new in 1.1
 
 - ⚙️ **Settings window (⌘,)** in Liquid Glass with 7 tabs: General, Appearance, Audio, Player, Library, Lock Screen, About. Every setting applies instantly.
@@ -90,6 +105,7 @@
 ## ✨ Why BetterMusique?
 
 - ⚡ **Real-time** folder updates (Apple Music doesn't do that)
+- 🌐 **Search online** and download a song straight into your folder, tagged, with artwork and lyrics
 - 📥 **Général**: an inbox to easily sort new songs
 - 🏠 **Home** with your playlists as large cards, like Spotify or Deezer
 - 🎤 **Synced lyrics** that scroll (`.lrc` files or embedded lyrics)
@@ -97,7 +113,7 @@
 - 🎚️ **10-band equalizer** with presets, **crossfade**, **volume normalization**
 - 🌙 **Screen saver** that shows what's playing when the Mac is idle or locked
 - 🫧 Native **Liquid Glass** design for macOS 26, with a glass intensity slider
-- 🔒 **100 % local**: no account, no ads, no data sent to the Internet — your files are never modified or moved
+- 🔒 **Local first**: no account, no ads, no tracking — the Internet is only used when you search online; your files are never modified or moved
 - 🎵 Formats: **MP3, M4A, FLAC, OGG, Opus** (plus AAC, ALAC, WAV, AIFF)
 - ⌨️ Keyboard media keys, Control Center and lock screen (high-quality artwork), shortcuts (Space, ⌘→ / ⌘←, ⌘P, ⌘N, ⌘L, ⌘F, ⌥⌘E…)
 - 🆓 **Free and open source** (MIT)
@@ -211,7 +227,7 @@ Requirements: macOS 26+, and **Xcode 26** or the **Command Line Tools** with the
 git clone https://github.com/overclocker972/BetterMusique.git
 cd BetterMusique
 
-./scripts/test.sh        # unit tests (data in a temporary folder)
+./scripts/test.sh        # unit tests (data in a temporary folder, no network)
 ./scripts/make-dmg.sh    # universal app (arm64 + x86_64) + build/BetterMusique-<version>.dmg
 open build/BetterMusique.app
 ```
@@ -237,7 +253,13 @@ BM_MUSIC_DIR=/tmp/bm-demo BM_SUPPORT_DIR=$(mktemp -d) build/BetterMusique.app/Co
 - `BM_SUPPORT_DIR` — where playlists, settings, cache and backups go (normally `~/Library/Application Support/BetterMusique/`).
 - `BM_MUTE=1` — no sound (tests, demos).
 
-**Project layout:** `Sources/BetterMusique/Models` (tracks, albums, playlists) · `Services` (scanner + FSEvents, cache, artwork, LRC lyrics, playlists + backups, Downtify import, AVAudioEngine player + equalizer, settings) · `Views` (SwiftUI interface) · `Shared` (turntable and animated backgrounds, shared with the screen saver) · `ScreenSaver` (screen saver) · `Tests/BetterMusiqueTests` (unit tests). `project.yml` can generate an Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Real end-to-end test of “Search online” (network, yt-dlp, Apple Intelligence; the file goes to a temporary folder):
+
+```bash
+BM_ONLINE_LIVE=1 BM_ONLINE_QUERY="title artist" ./scripts/test.sh --filter OnlineLiveTests
+```
+
+**Project layout:** `Sources/BetterMusique/Models` (tracks, albums, playlists) · `Services` (scanner + FSEvents, cache, artwork, LRC lyrics, playlists + backups, Downtify import, AVAudioEngine player + equalizer, settings, online search: `OnlineSearch`, `OnlineDownloader`, `OnlineMusicStore`, `AIResultPicker`) · `Views` (SwiftUI interface) · `Shared` (turntable and animated backgrounds, shared with the screen saver) · `ScreenSaver` (screen saver) · `Tests/BetterMusiqueTests` (unit tests). `project.yml` can generate an Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ## 🤝 Contributing & reporting a bug
 

@@ -155,6 +155,11 @@ struct SidebarView: View {
                                badge: model.library.hasLoaded ? model.generalTracks.count : nil,
                                highlightBadge: model.generalUnseenCount > 0)
                     SidebarRow(title: "Toute la bibliothèque", icon: "music.note.house.fill", route: .library, ns: selectionNS)
+                    if model.settings.data.onlineSearchEnabled {
+                        SidebarRow(title: "Rechercher en ligne", icon: "globe", route: .online, ns: selectionNS,
+                                   badge: model.online.activeDownloads > 0 ? model.online.activeDownloads : nil,
+                                   highlightBadge: true)
+                    }
 
                     HStack {
                         Text("Mes playlists")
@@ -336,6 +341,7 @@ struct DetailView: View {
                 case .home: HomeView()
                 case .general: GeneralView()
                 case .library: LibraryView()
+                case .online: OnlineSearchView()
                 case .playlist(let id): PlaylistDetailView(playlistID: id)
                 }
             }

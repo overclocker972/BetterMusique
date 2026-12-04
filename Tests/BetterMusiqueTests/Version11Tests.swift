@@ -30,9 +30,12 @@ enum AudioOutput {
         let e = AVAudioEngine()
         guard e.outputNode.outputFormat(forBus: 0).sampleRate > 0 else { return false }
         _ = e.mainMixerNode
-        do { try e.start() } catch { return false }
-        e.stop()
-        return true
+        // macOS refuse parfois la sortie un court instant : quelques essais avant de conclure.
+        for _ in 0..<8 {
+            if (try? e.start()) != nil { e.stop(); return true }
+            usleep(250_000)
+        }
+        return false
     }()
 }
 

@@ -156,7 +156,7 @@ private struct SettingsSelection: ViewModifier {
 
 enum AppInfo {
     static var version: String {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "2"
         return "\(v) (\(b))"
     }
@@ -515,6 +515,7 @@ private struct LibrarySettings: View {
             SettingsToggle(title: "Importer automatiquement les playlists Downtify", isOn: $settings.data.importDowntifyPlaylists)
             Link(destination: AppInfo.downtify) { Label("Downtify sur GitHub", systemImage: "arrow.up.right.square") }
         }
+        OnlineSettingsCard()
         SettingsCard(title: "Données") {
             HStack {
                 Text(AppPaths.supportDirectory.path(percentEncoded: false))
@@ -672,5 +673,58 @@ private struct AboutSettings: View {
             Text("Tout reste sur ce Mac : aucune donnée n'est envoyée nulle part. BetterMusique lit votre dossier musique et n'y écrit jamais.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+// MARK: - Recherche en ligne
+
+private struct OnlineSettingsCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        let tools = model.online.tools
+        SettingsCard(title: "Recherche en ligne",
+                     footer: "Les morceaux sont téléchargés avec yt-dlp (le moteur de Downtify) puis rangés dans « Artiste/Album/Artiste - Titre » avec pochette et tags. Usage personnel : respectez les droits des artistes.") {
+            SettingsToggle(title: "Afficher « Rechercher en ligne » dans la barre latérale", isOn: $settings.data.onlineSearchEnabled)
+            SettingsToggle(title: "Laisser Apple Intelligence choisir le bon résultat",
+                           detail: AIResultPicker.unavailableReason
+                               ?? "Le modèle d'Apple tourne sur ce Mac, hors ligne. Il départage les résultats quand le classement automatique hésite.",
+                           isOn: $settings.data.onlineUseAI)
+                .disabled(AIResultPicker.unavailableReason != nil)
+            SettingsToggle(title: "Télécharger directement le meilleur résultat", isOn: $settings.data.onlineAutoDownload)
+            SettingsToggle(title: "Ajouter les paroles synchronisées (LRCLIB)", isOn: $settings.data.onlineLyrics)
+            Picker("Format", selection: $settings.data.onlineFormat) {
+                ForEach(DownloadFormat.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .fixedSize()
+            Divider()
+            HStack(alignment: .top, spacing: 18) {
+                toolStatus("yt-dlp", tools.ytDlp)
+                toolStatus("ffmpeg", tools.ffmpeg)
+                toolStatus("node", tools.node, optional: true)
+                Spacer()
+                Button("Vérifier") { model.online.refreshTools() }.glassButton()
+            }
+            if let hint = tools.installHint {
+                Text("À installer dans le Terminal : \(hint)")
+                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func toolStatus(_ name: String, _ url: URL?, optional: Bool = false) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.system(size: 12, weight: .semibold))
+                Text(url?.deletingLastPathComponent().path ?? (optional ? "facultatif" : "introuvable"))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        } icon: {
+            Image(systemName: url != nil ? "checkmark.circle.fill" : (optional ? "minus.circle" : "xmark.octagon.fill"))
+                .foregroundStyle(url != nil ? Color.green : (optional ? Color.secondary : Color.orange))
+        }
+        .frame(maxWidth: 170, alignment: .leading)
     }
 }

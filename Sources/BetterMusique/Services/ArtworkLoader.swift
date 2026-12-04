@@ -35,7 +35,7 @@ final class ArtworkLoader: Sendable {
     /// Dossier → image de dossier trouvée (ou absence), mémorisé 30 s seulement.
     private let folderLookups = Mutex<[String: (url: URL?, at: Date)]>([:])
     private let rootURL = Mutex<URL?>(nil)
-    private static let folderNames = ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "album.jpg"]
+    static let folderNames = ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "album.jpg"]
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp"]
 
     private init() {

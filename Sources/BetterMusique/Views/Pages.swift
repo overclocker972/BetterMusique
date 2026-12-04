@@ -367,6 +367,16 @@ struct SearchResultsView: View {
                         .font(.system(size: 26, weight: .bold))
                         .lineLimit(1)
                     if !ready { ProgressView().controlSize(.small) }
+                    Spacer(minLength: 12)
+                    if model.settings.data.onlineSearchEnabled {
+                        Button {
+                            model.searchOnline(query)
+                        } label: {
+                            Label("Chercher en ligne", systemImage: "globe")
+                        }
+                        .glassButton()
+                        .help("Chercher « \(query) » sur YouTube et SoundCloud pour le télécharger")
+                    }
                 }
                 .padding(.top, 10)
                 if let results, !results.playlists.isEmpty {

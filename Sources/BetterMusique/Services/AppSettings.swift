@@ -98,6 +98,12 @@ struct SettingsData: Codable, Equatable, Sendable {
     var clipDim = 0.35
     // Bibliothèque
     var importDowntifyPlaylists = true
+    // Recherche en ligne (YouTube / SoundCloud → dossier musique)
+    var onlineSearchEnabled = true
+    var onlineUseAI = true
+    var onlineAutoDownload = false
+    var onlineFormat: DownloadFormat = .m4a
+    var onlineLyrics = true
     // Écran verrouillé / économiseur
     var screenSaverMode: ScreenSaverMode = .turntable
     var shareWithScreenSaver = true
@@ -130,6 +136,11 @@ struct SettingsData: Codable, Equatable, Sendable {
         artworkBlur = v(.artworkBlur, d.artworkBlur)
         clipDim = min(0.8, max(0, v(.clipDim, d.clipDim)))
         importDowntifyPlaylists = v(.importDowntifyPlaylists, d.importDowntifyPlaylists)
+        onlineSearchEnabled = v(.onlineSearchEnabled, d.onlineSearchEnabled)
+        onlineUseAI = v(.onlineUseAI, d.onlineUseAI)
+        onlineAutoDownload = v(.onlineAutoDownload, d.onlineAutoDownload)
+        onlineFormat = v(.onlineFormat, d.onlineFormat)
+        onlineLyrics = v(.onlineLyrics, d.onlineLyrics)
         screenSaverMode = v(.screenSaverMode, d.screenSaverMode)
         shareWithScreenSaver = v(.shareWithScreenSaver, d.shareWithScreenSaver)
     }

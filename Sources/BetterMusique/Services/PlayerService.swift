@@ -55,6 +55,8 @@ final class PlayerService {
     @ObservationIgnored var onTrackStarted: (@MainActor (Track) -> Void)?
     /// Un fichier n'a pas pu être lu (fichier abîmé, format non pris en charge…).
     @ObservationIgnored var onPlaybackError: (@MainActor (Track) -> Void)?
+    /// La sortie audio n'a pas pu démarrer (la lecture est repassée en pause).
+    @ObservationIgnored var onOutputUnavailable: (@MainActor () -> Void)?
     /// Position / lecture modifiées (pour l'économiseur d'écran).
     @ObservationIgnored var onStateChanged: (@MainActor () -> Void)?
     /// Normalisation du volume (nil = désactivée).
@@ -355,6 +357,12 @@ final class PlayerService {
 
     private func handle(_ event: AudioPipeline.Event) {
         switch event {
+        case .outputUnavailable:
+            if let pos = pipeline.position(), pos.id == currentID { currentTime = pos.seconds }
+            isPlaying = false
+            stopTicker()
+            updateNowPlaying()
+            onOutputUnavailable?()
         case .duration(let id, let d):
             if id == currentID, d > 0, abs(d - duration) > 0.01 { duration = d }
         case .started(let id):
