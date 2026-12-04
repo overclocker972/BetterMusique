@@ -49,3 +49,10 @@ Sauvegardes/
 *.p12
 *.cer
 *.mobileprovision
+
+# Version Windows (.NET)
+windows/**/bin/
+windows/**/obj/
+windows/**/TestResults/
+windows/artifacts/
+*.user

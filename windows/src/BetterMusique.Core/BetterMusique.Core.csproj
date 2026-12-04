@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Logique de BetterMusique sans interface : bibliothèque, playlists, Downtify, paroles, lecture (file d'attente),
+       recherche en ligne. Compile et se teste sur n'importe quel système (Mac compris). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>BetterMusique.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="TagLibSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BetterMusique.Tests" />
+  </ItemGroup>
+</Project>
