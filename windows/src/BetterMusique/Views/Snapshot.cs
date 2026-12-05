@@ -119,6 +119,7 @@ public static class Snapshot
                 sw.Close();
             }
             M.Settings.Update(d => d.Appearance = dark);
+            File.WriteAllText(Path.Combine(dir, "snapshot-app-ok.txt"), "ok");
         }
         catch (Exception e)
         {
@@ -128,8 +129,19 @@ public static class Snapshot
         finally
         {
             done();
+            Watchdog();
         }
     }
+
+    /// <summary>
+    /// Les captures sont écrites : si des fils natifs (LibVLC du fond « clip ») retardent la fermeture,
+    /// on quitte quand même au bout de quelques secondes.
+    /// </summary>
+    public static void Watchdog() => new Thread(() =>
+    {
+        Thread.Sleep(8000);
+        Environment.Exit(Environment.ExitCode);
+    }) { IsBackground = true }.Start();
 
     /// <summary>Laisse passer les mises à jour, animations et chargements d'images (rendu sans écran).</summary>
     static async Task Settle(int ms)

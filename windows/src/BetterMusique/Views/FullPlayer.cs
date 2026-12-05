@@ -212,7 +212,8 @@ public static class NowPlayingPanel
 
     public static Control Create(Track track, double width, double availableHeight)
     {
-        const double controlsHeight = 268;
+        // Titre + carte des commandes (les polices de Windows sont un peu plus hautes que celles du Mac).
+        const double controlsHeight = 320;
         var artSize = Math.Max(120, Math.Min(width, availableHeight - controlsHeight));
         var boxWidth = Math.Max(artSize, Math.Min(width, 360));
         var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };

@@ -63,6 +63,7 @@ static class SaverSnapshot
                     try { Directory.Delete(stateDir, true); } catch { }
                 }
             }
+            File.WriteAllText(Path.Combine(dir, "snapshot-saver-ok.txt"), "ok");
         }
         catch (Exception e)
         {
@@ -72,6 +73,8 @@ static class SaverSnapshot
         finally
         {
             done();
+            // Captures écrites : on ne laisse pas un fil natif retarder la fermeture.
+            new Thread(() => { Thread.Sleep(8000); Environment.Exit(Environment.ExitCode); }) { IsBackground = true }.Start();
         }
     }
 }

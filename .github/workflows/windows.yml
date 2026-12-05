@@ -80,19 +80,26 @@ jobs:
           "installation + autotest + désinstallation : OK" | Tee-Object -Append "$env:RUNNER_TEMP\checks\installer.txt"
 
       - name: Screenshots (app and screen saver, fictional data)
+        timeout-minutes: 12
         run: |
           $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support-shots"
           $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
-          $shots = "$env:RUNNER_TEMP\checks\screenshots"
-          $p = Start-Process -FilePath windows\artifacts\publish\BetterMusique.exe -ArgumentList '--snapshot', "`"$shots`"" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "captures de l'app en échec ($($p.ExitCode))" }
+          $checks = "$env:RUNNER_TEMP\checks"
+          $shots = "$checks\screenshots"
           $art = Get-ChildItem "$env:RUNNER_TEMP\demo" -Recurse -Filter 'cover.png' | Select-Object -First 1
           $env:BM_SNAPSHOT_ART = $art.FullName
-          $p = Start-Process -FilePath windows\artifacts\publish\BetterMusique.scr -ArgumentList '--snapshot', "`"$shots`"" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "captures de l'économiseur en échec ($($p.ExitCode))" }
+          function Capture($exe, $name) {
+            $p = Start-Process -FilePath $exe -ArgumentList '--snapshot', "`"$shots`"" -PassThru `
+              -RedirectStandardOutput "$checks\$name.log" -RedirectStandardError "$checks\$name.err.log"
+            if (-not $p.WaitForExit(240000)) { Write-Host "$name : délai dépassé, arrêt du processus"; $p.Kill($true) }
+            Get-Content "$checks\$name.log", "$checks\$name.err.log" -ErrorAction SilentlyContinue
+            if (-not (Test-Path "$shots\snapshot-$name-ok.txt")) { throw "captures $name incomplètes" }
+          }
+          Capture 'windows\artifacts\publish\BetterMusique.exe' 'app'
+          Capture 'windows\artifacts\publish\BetterMusique.scr' 'saver'
           $n = (Get-ChildItem $shots -Filter '*.png').Count
           Write-Host "$n captures"
-          if ($n -lt 20) { throw "captures manquantes ($n)" }
+          if ($n -lt 29) { throw "captures manquantes ($n)" }
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
