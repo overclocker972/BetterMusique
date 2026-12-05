@@ -1,0 +1,127 @@
+# Version Windows : tests, paquet (installateur + .zip portable), vérifications sur une vraie machine Windows.
+#  - push sur main / windows, pull request, lancement manuel → artefacts téléchargeables (installateur, .zip,
+#    captures d'écran, rapport d'autotest), sans release
+#  - push d'un tag v* → mêmes fichiers ajoutés à la release du tag, sauf ceux qui y sont déjà
+#    (un fichier publié n'est jamais remplacé : son SHA-256 reste valable)
+name: Windows
+
+on:
+  push:
+    branches: [main, windows]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "Sources/**", "Tests/**", "ScreenSaver/**", "Resources/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Version
+        id: version
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          else { $v = ([xml](Get-Content windows/Directory.Build.props)).Project.PropertyGroup.Version | Select-Object -First 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+
+      - name: Unit tests
+        run: dotnet test windows/tests/BetterMusique.Tests -c Release
+
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Package (installer + portable zip)
+        run: ./windows/scripts/package.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Demo library (fictional)
+        run: dotnet run -c Release --project windows/tools/BetterMusique.DemoLibrary -- "$env:RUNNER_TEMP\demo"
+
+      - name: Self-test (real LibVLC, published build)
+        run: |
+          $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support"
+          $report = "$env:RUNNER_TEMP\checks\selftest-publish.txt"
+          $p = Start-Process -FilePath windows\artifacts\publish\BetterMusique.exe -ArgumentList '--selftest', "`"$env:RUNNER_TEMP\demo`"", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "autotest en échec ($($p.ExitCode))" }
+
+      - name: Installer (silent install, self-test, uninstall)
+        run: |
+          $setup = Get-ChildItem windows\artifacts -Filter '*-Setup.exe' | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\install\BetterMusique"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installation en échec ($($p.ExitCode))" }
+          foreach ($f in 'BetterMusique.exe', 'BetterMusique.scr', 'unins000.exe') { if (-not (Test-Path "$dir\$f")) { throw "$f absent après installation" } }
+          $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support-installed"
+          $report = "$env:RUNNER_TEMP\checks\selftest-installed.txt"
+          $p = Start-Process -FilePath "$dir\BetterMusique.exe" -ArgumentList '--selftest', "`"$env:RUNNER_TEMP\demo`"", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "autotest de la version installée en échec ($($p.ExitCode))" }
+          $p = Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\BetterMusique.exe") { throw 'désinstallation incomplète' }
+          "installation + autotest + désinstallation : OK" | Tee-Object -Append "$env:RUNNER_TEMP\checks\installer.txt"
+
+      - name: Screenshots (app and screen saver, fictional data)
+        run: |
+          $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support-shots"
+          $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
+          $shots = "$env:RUNNER_TEMP\checks\screenshots"
+          $p = Start-Process -FilePath windows\artifacts\publish\BetterMusique.exe -ArgumentList '--snapshot', "`"$shots`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "captures de l'app en échec ($($p.ExitCode))" }
+          $art = Get-ChildItem "$env:RUNNER_TEMP\demo" -Recurse -Filter 'cover.png' | Select-Object -First 1
+          $env:BM_SNAPSHOT_ART = $art.FullName
+          $p = Start-Process -FilePath windows\artifacts\publish\BetterMusique.scr -ArgumentList '--snapshot', "`"$shots`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "captures de l'économiseur en échec ($($p.ExitCode))" }
+          $n = (Get-ChildItem $shots -Filter '*.png').Count
+          Write-Host "$n captures"
+          if ($n -lt 20) { throw "captures manquantes ($n)" }
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterMusique-windows
+          path: |
+            windows/artifacts/*.exe
+            windows/artifacts/*.zip
+            windows/artifacts/*.sha256
+
+      - name: Upload checks (screenshots, self-test reports)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterMusique-windows-checks
+          path: ${{ runner.temp }}/checks
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          # La release est créée à la main juste après le tag (notes FR/EN) : on l'attend un peu avant de la créer nous-mêmes.
+          for ($i = 0; $i -lt 30; $i++) { gh release view $tag *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 20 }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "BetterMusique $tag" --generate-notes --verify-tag }
+          $existing = gh release view $tag --json assets --jq '.assets[].name'
+          foreach ($f in Get-ChildItem windows\artifacts -File | Where-Object { $_.Extension -in '.exe', '.zip', '.sha256' }) {
+            if ($existing -contains $f.Name) { Write-Host "$($f.Name) est déjà attaché : conservé tel quel." }
+            else { gh release upload $tag $f.FullName }
+          }

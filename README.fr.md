@@ -6,18 +6,22 @@
 
 <h1 align="center">BetterMusique</h1>
 
-<p align="center"><b>Le lecteur de musique Mac qui lit ton dossier en direct.</b></p>
+<p align="center"><b>Le lecteur de musique qui lit ton dossier en direct — sur Mac et Windows.</b></p>
 
 <p align="center">
   <a href="https://github.com/overclocker972/BetterMusique/releases/latest"><img src="https://img.shields.io/github/v/release/overclocker972/BetterMusique?label=version&color=8a4fff" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-green" alt="Licence MIT"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26+">
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universel-blue" alt="Universel">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows" alt="Windows 10 | 11">
 </p>
 
 <p align="center">
   <a href="https://github.com/overclocker972/BetterMusique/releases/latest">
-    <img src="https://img.shields.io/badge/⬇%20Télécharger%20pour%20Mac-.dmg-ff2d55?style=for-the-badge" alt="Télécharger BetterMusique" height="44">
+    <img src="https://img.shields.io/badge/⬇%20Télécharger%20pour%20Mac-.dmg-ff2d55?style=for-the-badge" alt="Télécharger BetterMusique pour Mac" height="44">
+  </a>
+  <a href="https://github.com/overclocker972/BetterMusique/releases/latest">
+    <img src="https://img.shields.io/badge/⬇%20Télécharger%20pour%20Windows-Setup.exe-0078d4?style=for-the-badge" alt="Télécharger BetterMusique pour Windows" height="44">
   </a>
 </p>
 
@@ -27,11 +31,14 @@
 
 **BetterMusique** est un lecteur de musique natif pour macOS, au design Liquid Glass inspiré d'Apple Music, qui lit directement un dossier de musique sur ton Mac. Contrairement à Apple Music, il détecte en temps réel chaque nouveau fichier ajouté au dossier, sans import manuel. Il est pensé pour fonctionner main dans la main avec [Downtify](#-utiliser-bettermusique-avec-downtify).
 
+**Nouveau dans la 1.3 : BetterMusique existe aussi pour Windows 10 et 11**, avec les mêmes écrans et les mêmes fonctions ([détails](#-nouveautés-de-la-13--bettermusique-pour-windows)).
+
 ---
 
 ## 📖 Sommaire
 
 - [Comment ça marche](#-comment-ça-marche)
+- [Nouveautés de la 1.3 : BetterMusique pour Windows](#-nouveautés-de-la-13--bettermusique-pour-windows)
 - [Nouveautés de la 1.2 : rechercher en ligne](#-nouveautés-de-la-12--rechercher-en-ligne)
 - [Nouveautés de la 1.1](#-nouveautés-de-la-11)
 - [Pourquoi BetterMusique ?](#-pourquoi-bettermusique-)
@@ -65,6 +72,21 @@
 </p>
 
 <sub>Captures réalisées avec une bibliothèque de démonstration : artistes fictifs, pochettes générées et paroles originales.</sub>
+
+## 🆕 Nouveautés de la 1.3 : BetterMusique pour Windows
+
+La même app, maintenant sur **Windows 10 (version 1809 ou plus récente) et Windows 11**, 64 bits. Mêmes pages, même lecteur, mêmes réglages, mêmes fichiers : un fichier de playlists créé sur Mac peut être copié sur un PC, et inversement.
+
+- 🏠 Accueil, **Général**, bibliothèque (morceaux / albums / artistes), pages d'album et d'artiste, playlists, recherche, **Rechercher en ligne** — avec les mêmes textes et le même fonctionnement.
+- 🎤 Lecteur plein écran avec **paroles synchronisées** et les **4 fonds** (dégradé animé, tourne-disque, clip vidéo, pochette animée), **égaliseur** 10 bandes, fondu enchaîné, normalisation du volume, enchaînement sans blanc.
+- 🫧 L'effet **verre** utilise le Mica de Windows 11, avec le même curseur « Transparent → Opaque ».
+- ⌨️ Les mêmes raccourcis, avec **Ctrl** à la place de ⌘ (Espace, Ctrl+→ / Ctrl+←, Ctrl+P, Ctrl+N, Ctrl+F, Ctrl+L, Ctrl+Alt+E…), plus les **touches multimédias** du clavier.
+- 🔒 **Contrôles multimédias de Windows** : titre, artiste et pochette dans le panneau du volume et sur l'**écran de verrouillage**.
+- 🌙 **Économiseur d'écran BetterMusique** pour Windows (tourne-disque, paroles synchronisées ou animation ; horloge et dernière pochette quand rien ne joue).
+- 🔔 Fermer la fenêtre laisse la musique continuer, avec une icône dans la **zone de notification** (comme le Dock sur Mac) — désactivable.
+- ✋ Pas sous Windows : Apple Intelligence (« Rechercher en ligne » classe les résultats tout seul).
+
+La version Windows est écrite en C# (.NET 10, [Avalonia](https://avaloniaui.net)) et lit l'audio avec [LibVLC](https://www.videolan.org/vlc/libvlc.html), inclus dans l'installateur : rien d'autre à installer.
 
 ## 🆕 Nouveautés de la 1.2 : rechercher en ligne
 
@@ -128,6 +150,8 @@ BetterMusique est **activement développé et mis à jour régulièrement**, ave
 
 ## 📦 Installation
 
+### 🍎 Mac
+
 **Prérequis :** macOS 26 (Tahoe) ou plus récent — Mac Apple Silicon ou Intel.
 
 1. Télécharge **`BetterMusique-x.y.z.dmg`** depuis la [dernière release](https://github.com/overclocker972/BetterMusique/releases/latest).
@@ -147,6 +171,22 @@ Pour l'ouvrir quand même (une seule fois) :
 Ensuite, BetterMusique s'ouvre normalement, comme n'importe quelle app.
 
 > 💡 Si tu veux, tu peux vérifier le téléchargement : l'empreinte SHA-256 est indiquée dans chaque release. Dans le Terminal : `shasum -a 256 ~/Downloads/BetterMusique-*.dmg`
+
+### 🪟 Windows
+
+**Prérequis :** Windows 10 (version 1809 ou plus récente) ou Windows 11, 64 bits. Pas besoin de droits administrateur.
+
+1. Télécharge **`BetterMusique-x.y.z-Setup.exe`** depuis la [dernière release](https://github.com/overclocker972/BetterMusique/releases/latest).
+2. Ouvre-le et suis les étapes (BetterMusique s'installe pour ton compte seulement, dans `AppData\Local\Programs`).
+3. Ouvre BetterMusique depuis le menu Démarrer.
+
+Tu préfères ne rien installer ? Télécharge **`BetterMusique-x.y.z-windows-x64.zip`**, dézippe-le où tu veux et ouvre `BetterMusique.exe` (version portable).
+
+**Premier lancement : « Windows a protégé votre ordinateur ».** L'app n'est pas signée avec un certificat payant, donc SmartScreen peut afficher ce message. Clique sur **Informations complémentaires**, puis **Exécuter quand même** (une seule fois). Le code est public et chacun peut le vérifier ici.
+
+> 💡 Pour vérifier le téléchargement, dans PowerShell : `Get-FileHash ~\Downloads\BetterMusique-*-Setup.exe` puis compare avec le fichier `.sha256` de la release.
+
+Tes playlists et réglages sont gardés dans `%APPDATA%\BetterMusique` (la désinstallation ne les supprime jamais).
 
 ## 🔗 Utiliser BetterMusique avec Downtify
 
@@ -202,7 +242,7 @@ Colle un lien de **titre, d'album ou de playlist**. Si un morceau est introuvabl
 
 ## 🌙 Écran verrouillé et économiseur d'écran
 
-Une app ne peut pas dessiner sur l'écran de verrouillage de macOS lui-même. BetterMusique fait donc deux choses :
+Une app ne peut pas dessiner sur l'écran de verrouillage de macOS (ni de Windows) lui-même. BetterMusique fait donc deux choses :
 
 - Il envoie à macOS les **infos « À l'écoute » complètes** (titre, artiste, album, pochette haute qualité, progression) : le lecteur de l'écran verrouillé et du Centre de contrôle les affiche automatiquement.
 - Il fournit un **économiseur d'écran « BetterMusique »** qui montre la musique en grand (tourne-disque, paroles synchronisées ou animation) quand le Mac est inactif ou verrouillé.
@@ -213,6 +253,8 @@ Pour l'utiliser :
 2. **Réglages Système ▸ Économiseur d'écran** : choisis **BetterMusique** (dans « Autre »).
 3. **Réglages Système ▸ Écran de verrouillage** : « Démarrer l'économiseur d'écran lorsque l'ordinateur est inactif » + « Exiger un mot de passe après le démarrage de l'économiseur d'écran ».
 
+**Sous Windows :** les contrôles multimédias de Windows (panneau du volume, écran de verrouillage) affichent le morceau en cours automatiquement. Pour l'économiseur, ouvre **Réglages ▸ Écran verrouillé** et clique **Choisir l'économiseur d'écran**, puis règle le délai dans les paramètres de l'écran de veille de Windows (bouton juste à côté) et coche « À la reprise, afficher l'écran de connexion ».
+
 <p align="center">
   <img src="docs/screenshots/screensaver-lyrics.png" alt="Économiseur d'écran : paroles synchronisées" width="820">
 </p>
@@ -220,6 +262,8 @@ Pour l'utiliser :
 > ⚖️ Chacun est responsable de respecter le droit d'auteur et les lois de son pays sur le téléchargement de contenus.
 
 ## 🛠️ Compiler depuis les sources
+
+### Mac
 
 Prérequis : macOS 26+, et **Xcode 26** ou les **Command Line Tools** avec le SDK macOS 26 (`xcode-select --install`).
 
@@ -260,6 +304,23 @@ BM_ONLINE_LIVE=1 BM_ONLINE_QUERY="titre artiste" ./scripts/test.sh --filter Onli
 ```
 
 **Organisation du code :** `Sources/BetterMusique/Models` (morceaux, albums, playlists) · `Services` (scanner + FSEvents, cache, pochettes, paroles LRC, playlists + sauvegardes, import Downtify, moteur audio AVAudioEngine + égaliseur, réglages, recherche en ligne : `OnlineSearch`, `OnlineDownloader`, `OnlineMusicStore`, `AIResultPicker`) · `Views` (interface SwiftUI) · `Shared` (tourne-disque et fonds animés, partagés avec l'économiseur) · `ScreenSaver` (économiseur d'écran) · `Tests/BetterMusiqueTests` (tests unitaires). `project.yml` permet de générer un projet Xcode avec [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+### Windows
+
+Prérequis : le [SDK .NET 10](https://dotnet.microsoft.com/download) et, pour l'installateur, [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+
+```powershell
+git clone https://github.com/overclocker972/BetterMusique.git
+cd BetterMusique\windows
+
+dotnet test tests\BetterMusique.Tests          # tests unitaires (dossiers temporaires, sans réseau)
+dotnet run --project src\BetterMusique          # lancer l'app
+.\scripts\package.ps1 -Version 1.3.0            # installateur + .zip portable dans windows\artifacts
+```
+
+Les mêmes variables isolent l'app de tes données : `BM_MUSIC_DIR`, `BM_SUPPORT_DIR` (normalement `%APPDATA%\BetterMusique`), `BM_MUTE=1`. Une bibliothèque de démo fictive : `dotnet run --project tools\BetterMusique.DemoLibrary -- C:\Temp\bm-demo`.
+
+**Organisation :** `windows/src/BetterMusique.Core` (bibliothèque, playlists, Downtify, paroles, lecteur, recherche en ligne — sans interface) · `BetterMusique.Visuals` (fonds animés, tourne-disque) · `BetterMusique` (interface Avalonia, LibVLC, contrôles multimédias de Windows, zone de notification) · `BetterMusique.ScreenSaver` (`BetterMusique.scr`) · `installer` (Inno Setup) · `tests`. Chaque envoi est compilé et vérifié sur une vraie machine Windows par GitHub Actions (`.github/workflows/windows.yml`) : tests, installateur, autotest de la lecture, captures d'écran.
 
 ## 🤝 Contribuer et signaler un bug
 

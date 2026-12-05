@@ -4,6 +4,23 @@ All notable changes to BetterMusique are listed here. / Toutes les évolutions n
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-04
+
+### Added / Ajouté
+- 🪟 **BetterMusique for Windows 10 and 11** (64-bit): the same app as on the Mac — Home, Général, library, albums, artists, playlists, search, Search online, full-screen player with synced lyrics and its 4 backgrounds, 10-band equalizer, crossfade, volume normalization, the 7-tab Settings window, the same wording. / **BetterMusique pour Windows 10 et 11** (64 bits) : la même app que sur Mac — Accueil, Général, bibliothèque, albums, artistes, playlists, recherche, Rechercher en ligne, lecteur plein écran avec paroles synchronisées et ses 4 fonds, égaliseur 10 bandes, fondu enchaîné, normalisation du volume, fenêtre Réglages à 7 onglets, mêmes textes.
+- 📦 **Installer** (`BetterMusique-1.3.0-Setup.exe`, no administrator rights) and **portable version** (`.zip`). LibVLC is included: nothing else to install. / **Installateur** (sans droits administrateur) et **version portable** (`.zip`). LibVLC est inclus : rien d'autre à installer.
+- 🔁 **Same data format as the Mac**: `playlists.json` and `settings.json` can be copied from one to the other. Data lives in `%APPDATA%\BetterMusique`. / **Même format de données que sur Mac** : `playlists.json` et `settings.json` se copient de l'un à l'autre. Données dans `%APPDATA%\BetterMusique`.
+- 🫧 Glass look with Windows 11's **Mica** effect and the same intensity slider; light/dark theme follows Windows. / Effet **verre** avec le Mica de Windows 11 et le même curseur d'intensité ; thème clair/sombre selon Windows.
+- 🔒 **Windows media controls** (media keys, volume panel, lock screen) with title, artist, album, artwork and progress. / **Contrôles multimédias de Windows** (touches, panneau du volume, écran de verrouillage) avec titre, artiste, album, pochette et progression.
+- 🌙 **Windows screen saver** `BetterMusique.scr` (turntable, synced lyrics or animation; clock + last artwork when idle), chosen in one click from Settings ▸ Lock Screen. / **Économiseur d'écran Windows** (tourne-disque, paroles ou animation ; horloge + dernière pochette au repos), choisi en un clic depuis Réglages ▸ Écran verrouillé.
+- 🔔 **Notification area icon**: closing the window keeps the music playing (optional), launch at sign-in, single instance. / **Icône dans la zone de notification** : fermer la fenêtre laisse la musique continuer (désactivable), ouverture à la connexion, une seule instance.
+- ⌨️ Same shortcuts with **Ctrl** instead of ⌘ (Space, Ctrl+→/←, Ctrl+P, Ctrl+N, Ctrl+F, Ctrl+Z, Ctrl+L, Ctrl+Alt+E, Ctrl+1/2/3, Ctrl+,). / Mêmes raccourcis avec **Ctrl** au lieu de ⌘.
+- 🌐 Search online on Windows: tools found where `winget`, Scoop, Chocolatey or pip put them, with a one-click `winget` install. / Rechercher en ligne sous Windows : outils trouvés là où winget, Scoop, Chocolatey ou pip les installent, installation `winget` en un clic.
+- 🤖 Every push is built and checked on a real Windows machine (GitHub Actions): unit tests, installer install/uninstall, real playback self-test, screenshots. / Chaque envoi est compilé et vérifié sur une vraie machine Windows : tests, installation/désinstallation, autotest de la lecture, captures d'écran.
+
+### Mac
+- No functional change in the Mac app; version number aligned with Windows. / Pas de changement fonctionnel dans l'app Mac ; numéro de version aligné sur Windows.
+
 ## [1.2.0] — 2026-12-04
 
 ### Added / Ajouté

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Visuels partagés entre l'app et l'économiseur d'écran : dégradé animé, tourne-disque, pochette animée. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>BetterMusique.Visuals</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BetterMusique.Core\BetterMusique.Core.csproj" />
+  </ItemGroup>
+</Project>

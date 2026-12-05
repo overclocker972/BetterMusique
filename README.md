@@ -6,18 +6,22 @@
 
 <h1 align="center">BetterMusique</h1>
 
-<p align="center"><b>The Mac music player that reads your folder live.</b></p>
+<p align="center"><b>The music player that reads your folder live — on Mac and Windows.</b></p>
 
 <p align="center">
   <a href="https://github.com/overclocker972/BetterMusique/releases/latest"><img src="https://img.shields.io/github/v/release/overclocker972/BetterMusique?label=version&color=8a4fff" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26+">
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-blue" alt="Universal">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows" alt="Windows 10 | 11">
 </p>
 
 <p align="center">
   <a href="https://github.com/overclocker972/BetterMusique/releases/latest">
-    <img src="https://img.shields.io/badge/⬇%20Download%20for%20Mac-.dmg-ff2d55?style=for-the-badge" alt="Download BetterMusique" height="44">
+    <img src="https://img.shields.io/badge/⬇%20Download%20for%20Mac-.dmg-ff2d55?style=for-the-badge" alt="Download BetterMusique for Mac" height="44">
+  </a>
+  <a href="https://github.com/overclocker972/BetterMusique/releases/latest">
+    <img src="https://img.shields.io/badge/⬇%20Download%20for%20Windows-Setup.exe-0078d4?style=for-the-badge" alt="Download BetterMusique for Windows" height="44">
   </a>
 </p>
 
@@ -27,11 +31,14 @@
 
 **BetterMusique** is a native music player for macOS, with a Liquid Glass design inspired by Apple Music, that plays a music folder on your Mac directly. Unlike Apple Music, it detects every new file added to the folder in real time — no manual import. It is designed to work hand in hand with [Downtify](#-using-bettermusique-with-downtify).
 
+**New in 1.3: BetterMusique is also available for Windows 10 and 11**, with the same screens and features ([details](#-whats-new-in-13-bettermusique-for-windows)).
+
 ---
 
 ## 📖 Contents
 
 - [How it works](#-how-it-works)
+- [What's new in 1.3: BetterMusique for Windows](#-whats-new-in-13-bettermusique-for-windows)
 - [What's new in 1.2: search online](#-whats-new-in-12-search-online)
 - [What's new in 1.1](#-whats-new-in-11)
 - [Why BetterMusique?](#-why-bettermusique)
@@ -65,6 +72,21 @@
 </p>
 
 <sub>Screenshots taken with a demo library: fictional artists, generated artwork and original lyrics. The interface is in French for now.</sub>
+
+## 🆕 What's new in 1.3: BetterMusique for Windows
+
+The same app, now on **Windows 10 (version 1809 or later) and Windows 11**, 64-bit. Same pages, same player, same settings, same files: a playlist file made on a Mac can be copied to a PC and the other way round.
+
+- 🏠 Home, **Général**, library (songs / albums / artists), album and artist pages, playlists, search, **Search online** — with the same wording and the same behaviour.
+- 🎤 Full-screen player with **synced lyrics** and the **4 backgrounds** (animated gradient, turntable, music video, animated artwork), 10-band **equalizer**, crossfade, volume normalization, gapless playback.
+- 🫧 The **glass** look uses Windows 11's Mica effect, with the same “Transparent → Opaque” slider.
+- ⌨️ The same shortcuts, with **Ctrl** instead of ⌘ (Space, Ctrl+→ / Ctrl+←, Ctrl+P, Ctrl+N, Ctrl+F, Ctrl+L, Ctrl+Alt+E…), plus the keyboard **media keys**.
+- 🔒 **Windows media controls**: title, artist and artwork in the volume panel and on the **lock screen**.
+- 🌙 **BetterMusique screen saver** for Windows (turntable, synced lyrics or animation; clock and last artwork when idle).
+- 🔔 Closing the window keeps the music playing, with an icon in the **notification area** (like the Dock on a Mac) — optional.
+- ✋ Not on Windows: Apple Intelligence (Search online ranks results on its own).
+
+The Windows version is written in C# (.NET 10, [Avalonia](https://avaloniaui.net)) and plays audio with [LibVLC](https://www.videolan.org/vlc/libvlc.html), included in the installer: nothing else to install.
 
 ## 🆕 What's new in 1.2: search online
 
@@ -128,6 +150,8 @@ BetterMusique is **actively developed and updated regularly**, with new features
 
 ## 📦 Installation
 
+### 🍎 Mac
+
 **Requirements:** macOS 26 (Tahoe) or later — Apple Silicon or Intel Mac.
 
 1. Download **`BetterMusique-x.y.z.dmg`** from the [latest release](https://github.com/overclocker972/BetterMusique/releases/latest).
@@ -147,6 +171,22 @@ To open it anyway (only once):
 After that, BetterMusique opens normally, like any other app.
 
 > 💡 You can check the download if you like: the SHA-256 checksum is listed in each release. In Terminal: `shasum -a 256 ~/Downloads/BetterMusique-*.dmg`
+
+### 🪟 Windows
+
+**Requirements:** Windows 10 (version 1809 or later) or Windows 11, 64-bit. No administrator rights needed.
+
+1. Download **`BetterMusique-x.y.z-Setup.exe`** from the [latest release](https://github.com/overclocker972/BetterMusique/releases/latest).
+2. Open it and follow the steps (BetterMusique is installed for your account only, in `AppData\Local\Programs`).
+3. Open BetterMusique from the Start menu.
+
+Prefer not to install anything? Download **`BetterMusique-x.y.z-windows-x64.zip`**, unzip it anywhere and open `BetterMusique.exe` (portable version).
+
+**First launch: “Windows protected your PC”.** The app is not signed with a paid certificate, so SmartScreen may show this message. Click **More info**, then **Run anyway** (only once). The code is public and anyone can check it here.
+
+> 💡 To check the download, in PowerShell: `Get-FileHash ~\Downloads\BetterMusique-*-Setup.exe` and compare with the `.sha256` file of the release.
+
+Your playlists and settings are kept in `%APPDATA%\BetterMusique` (uninstalling never deletes them).
 
 ## 🔗 Using BetterMusique with Downtify
 
@@ -202,7 +242,7 @@ Paste a link to a **song, album or playlist**. If a song can't be found, paste a
 
 ## 🌙 Lock screen & screen saver
 
-An app cannot draw on the macOS lock screen itself. So BetterMusique does two things:
+An app cannot draw on the macOS (or Windows) lock screen itself. So BetterMusique does two things:
 
 - It sends macOS **complete “Now Playing” information** (title, artist, album, high-quality artwork, progress): the lock screen and Control Center player show it automatically.
 - It ships a **“BetterMusique” screen saver** that shows the music full screen (turntable, synced lyrics or animation) when the Mac is idle or locked.
@@ -213,6 +253,8 @@ To use it:
 2. **System Settings ▸ Screen Saver**: choose **BetterMusique** (under “Other”).
 3. **System Settings ▸ Lock Screen**: “Start Screen Saver when inactive” + “Require password after screen saver begins”.
 
+**On Windows:** the Windows media controls (volume panel, lock screen) show what's playing automatically. For the screen saver, open **Settings ▸ Lock Screen** and click **Choisir l'économiseur d'écran** (Choose the screen saver), then set the delay in the Windows screen saver settings (button just next to it) and tick “On resume, display logon screen”.
+
 <p align="center">
   <img src="docs/screenshots/screensaver-lyrics.png" alt="Screen saver: synced lyrics" width="820">
 </p>
@@ -220,6 +262,8 @@ To use it:
 > ⚖️ Everyone is responsible for respecting copyright and the laws of their country regarding downloading content.
 
 ## 🛠️ Build from source
+
+### Mac
 
 Requirements: macOS 26+, and **Xcode 26** or the **Command Line Tools** with the macOS 26 SDK (`xcode-select --install`).
 
@@ -260,6 +304,23 @@ BM_ONLINE_LIVE=1 BM_ONLINE_QUERY="title artist" ./scripts/test.sh --filter Onlin
 ```
 
 **Project layout:** `Sources/BetterMusique/Models` (tracks, albums, playlists) · `Services` (scanner + FSEvents, cache, artwork, LRC lyrics, playlists + backups, Downtify import, AVAudioEngine player + equalizer, settings, online search: `OnlineSearch`, `OnlineDownloader`, `OnlineMusicStore`, `AIResultPicker`) · `Views` (SwiftUI interface) · `Shared` (turntable and animated backgrounds, shared with the screen saver) · `ScreenSaver` (screen saver) · `Tests/BetterMusiqueTests` (unit tests). `project.yml` can generate an Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+### Windows
+
+Requirements: the [.NET 10 SDK](https://dotnet.microsoft.com/download) and, for the installer, [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+
+```powershell
+git clone https://github.com/overclocker972/BetterMusique.git
+cd BetterMusique\windows
+
+dotnet test tests\BetterMusique.Tests          # unit tests (temporary folders, no network)
+dotnet run --project src\BetterMusique          # run the app
+.\scripts\package.ps1 -Version 1.3.0            # installer + portable .zip in windows\artifacts
+```
+
+The same variables isolate the app from your own data: `BM_MUSIC_DIR`, `BM_SUPPORT_DIR` (normally `%APPDATA%\BetterMusique`), `BM_MUTE=1`. A fictional demo library: `dotnet run --project tools\BetterMusique.DemoLibrary -- C:\Temp\bm-demo`.
+
+**Layout:** `windows/src/BetterMusique.Core` (library, playlists, Downtify, lyrics, player, online search — no interface) · `BetterMusique.Visuals` (animated backgrounds, turntable) · `BetterMusique` (Avalonia interface, LibVLC, Windows media controls, notification area) · `BetterMusique.ScreenSaver` (`BetterMusique.scr`) · `installer` (Inno Setup) · `tests`. Each push is built and checked on a real Windows machine by GitHub Actions (`.github/workflows/windows.yml`): tests, installer, playback self-test, screenshots.
 
 ## 🤝 Contributing & reporting a bug
 
