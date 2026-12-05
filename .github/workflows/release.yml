@@ -47,6 +47,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Release en cours de création à la main (brouillon, fichiers en cours d'envoi) : on attend qu'elle soit publiée.
+          for i in $(seq 1 45); do
+            DRAFT="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+            [ "$DRAFT" = "false" ] && break
+            sleep 20
+          done
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            echo "Release encore en brouillon : rien n'est ajouté (.dmg disponible en artefact)."; exit 0
+          fi
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
             gh release create "$GITHUB_REF_NAME" --title "BetterMusique ${GITHUB_REF_NAME}" --generate-notes
           # Un .dmg déjà publié (testé avant la release) n'est jamais remplacé : son SHA-256 reste valable.

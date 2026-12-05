@@ -123,8 +123,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          # La release est créée à la main juste après le tag (notes FR/EN) : on l'attend un peu avant de la créer nous-mêmes.
-          for ($i = 0; $i -lt 30; $i++) { gh release view $tag *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 20 }
+          # La release est créée à la main juste après le tag (notes FR/EN, fichiers testés) : on attend qu'elle soit
+          # publiée. Tant qu'elle est en brouillon, gh y envoie encore ses fichiers : y toucher ferait échouer cet envoi.
+          for ($i = 0; $i -lt 45; $i++) {
+            $draft = gh release view $tag --json isDraft --jq '.isDraft' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $draft -eq 'false') { break }
+            Start-Sleep -Seconds 20
+          }
+          $draft = gh release view $tag --json isDraft --jq '.isDraft' 2>$null
+          if ($draft -eq 'true') { Write-Host "Release encore en brouillon : rien n'est ajouté (fichiers disponibles en artefact)."; exit 0 }
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) { gh release create $tag --title "BetterMusique $tag" --generate-notes --verify-tag }
           $existing = gh release view $tag --json assets --jq '.assets[].name'
