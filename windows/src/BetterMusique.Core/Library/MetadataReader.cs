@@ -206,7 +206,9 @@ public static class LibraryScanner
     {
         try
         {
-            using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // On refuse les écritures des autres : si un programme écrit encore dans le fichier (téléchargement),
+            // Windows refuse l'ouverture. (Autoriser ReadWrite ici ferait toujours réussir l'ouverture.)
+            using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             return false;
         }
         catch (FileNotFoundException) { return false; }
