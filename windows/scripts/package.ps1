@@ -26,10 +26,16 @@ if ($LASTEXITCODE -ne 0) { throw "publication de l'économiseur impossible" }
 # Windows reconnaît un économiseur d'écran à son extension .scr (même exécutable).
 Move-Item -Force (Join-Path $publish 'BetterMusique.Saver.exe') (Join-Path $publish 'BetterMusique.scr')
 
+# Seule la LibVLC 64 bits sert (l'app est x64) : les copies 32 bits et ARM pèseraient ~190 Mo pour rien.
+foreach ($arch in @('win-x86', 'win-arm64')) {
+    $d = Join-Path $publish "libvlc\$arch"
+    if (Test-Path $d) { Remove-Item $d -Recurse -Force }
+}
+
 foreach ($f in @('BetterMusique.exe', 'BetterMusique.scr', 'BetterMusique.dll', 'BetterMusique.Saver.dll')) {
     if (-not (Test-Path (Join-Path $publish $f))) { throw "$f manquant dans la publication" }
 }
-if (-not (Get-ChildItem -Recurse -Path $publish -Filter 'libvlc.dll')) { throw 'LibVLC manquant dans la publication' }
+if (-not (Test-Path (Join-Path $publish 'libvlc\win-x64\libvlc.dll'))) { throw 'LibVLC 64 bits manquant dans la publication' }
 
 Write-Host "== Version portable (.zip)"
 $zip = Join-Path $artifacts "BetterMusique-$Version-windows-x64.zip"
