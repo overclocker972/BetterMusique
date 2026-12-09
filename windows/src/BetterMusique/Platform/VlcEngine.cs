@@ -102,6 +102,8 @@ public sealed class VlcEngine : IAudioEngine
     DateTime idleSince = DateTime.UtcNow;
     readonly Timer timer;
     readonly object gate = new();
+    /// <summary>Moteur fermé : plus aucun appel aux lecteurs LibVLC (libérés), quel que soit le fil.</summary>
+    bool disposed;
 
     /// <summary>Avance avec laquelle le morceau suivant est lancé pour un enchaînement sans blanc.</summary>
     const double GaplessLead = 1.5;
@@ -173,6 +175,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             mixer.SetCurrent(null);
             foreach (var s in slots) StopSlot(s);
             outgoing = null;
@@ -237,6 +240,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             if (preload?.Request is { } p && request is { } r && p.Id == r.Id) return;
             CancelPreload();
             next = request;
@@ -256,6 +260,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             var c = Cur;
             if (c.Request == null) return;
             var drained = c.Stream?.Drained ?? true;
@@ -294,6 +299,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             SetPlaying(false);
             // Le décodeur s'arrête aussi : il garde sa place, la réserve déjà décodée reste dans le mixeur.
             foreach (var s in ActiveSlots()) s.Player.SetPause(true);
@@ -306,6 +312,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             var t = Math.Max(0, seconds);
             if (outgoing != null) { mixer.DropOutgoing(); StopSlot(outgoing); outgoing = null; }
             CancelPreload();
@@ -336,6 +343,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             mixer.SetCurrent(null);
             foreach (var s in slots) StopSlot(s);
             outgoing = null;
@@ -351,6 +359,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             var changed = Math.Abs(crossfade - seconds) > 0.01 || skipSameAlbum != skip;
             crossfade = Math.Clamp(seconds, 0, 12);
             skipSameAlbum = skip;
@@ -363,6 +372,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             normalize = on;
             foreach (var s in slots)
                 if (s.Stream is { } st && s.Request is { } r) st.GainTarget = GainFor(r);
@@ -375,6 +385,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             foreach (var s in slots)
                 if (s.Request is { } r && r.Id == id)
                 {
@@ -417,6 +428,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             equalizer?.Dispose();
             equalizer = null;
             if (enabled && bands.Length == 10)
@@ -443,6 +455,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return null;
             var c = Cur;
             if (c.Request is not { } r) return null;
             if (c.Stream is not { } s) return (r.Id, c.PendingStart);
@@ -477,6 +490,7 @@ public sealed class VlcEngine : IAudioEngine
         AudioEvent? started = null;
         lock (gate)
         {
+            if (disposed) return;
             if (!playing)
             {
                 if (output.IsRunning && DateTime.UtcNow - idleSince > IdleRelease) output.Stop();
@@ -524,6 +538,7 @@ public sealed class VlcEngine : IAudioEngine
         AudioEvent? ev = null;
         lock (gate)
         {
+            if (disposed) return;
             switch (e)
             {
                 case MixerEvent.Switched sw:
@@ -569,6 +584,7 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            if (disposed) return;
             if (slot.Request == null) return;
             slot.Ended = true;
             // Le décodeur a fini ; le mixeur joue encore la réserve puis signale la fin (Drained / Switched).
@@ -581,6 +597,7 @@ public sealed class VlcEngine : IAudioEngine
         ulong? id;
         lock (gate)
         {
+            if (disposed) return;
             id = slot.Request?.Id;
             if (slot == outgoing) { mixer.DropOutgoing(); StopSlot(slot); outgoing = null; return; }
             if (slot == preload)
@@ -599,19 +616,27 @@ public sealed class VlcEngine : IAudioEngine
 
     public void Dispose()
     {
-        timer.Dispose();
         lock (gate)
         {
-            mixer.SetCurrent(null);
+            if (disposed) return;
+            disposed = true;
+        }
+        // D'abord la carte son (le mixeur ne produit plus d'événements), puis la minuterie, puis les lecteurs.
+        output.Dispose();
+        mixer.SetCurrent(null);
+        using (var done = new ManualResetEvent(false))
+            if (timer.Dispose(done)) done.WaitOne(1000);
+        lock (gate)
+        {
             foreach (var s in slots)
             {
+                s.Stream = null;
                 try { s.Player.Stop(); } catch { }
                 s.Player.Dispose();
                 s.Media?.Dispose();
             }
             equalizer?.Dispose();
         }
-        output.Dispose();
     }
 }
 
