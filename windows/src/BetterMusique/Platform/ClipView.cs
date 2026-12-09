@@ -97,7 +97,8 @@ public sealed class ClipView : Control
             media = new Media(vlc, path, FromType.FromPath);
             media.AddOption(":no-audio");
             media.AddOption(":input-repeat=65535");
-            player = new MediaPlayer(vlc) { Mute = true, EnableHardwareDecoding = true };
+            // Pas de « Mute » : sous Windows il couperait le son de toutes les sessions LibVLC (le clip est déjà sans piste audio).
+            player = new MediaPlayer(vlc) { EnableHardwareDecoding = true };
             player.SetVideoFormatCallbacks(formatCb, cleanupCb);
             player.SetVideoCallbacks(lockCb, unlockCb, displayCb);
             player.Media = media;

@@ -2,7 +2,7 @@
 #   artifacts\BetterMusique-<version>-Setup.exe          installateur (Inno Setup, sans droits admin)
 #   artifacts\BetterMusique-<version>-windows-x64.zip    version portable
 #   + un .sha256 pour chacun
-# Usage : pwsh windows/scripts/package.ps1 -Version 1.3.0
+# Usage : pwsh windows/scripts/package.ps1 -Version 1.4.0
 param(
     [Parameter(Mandatory = $true)][string]$Version
 )

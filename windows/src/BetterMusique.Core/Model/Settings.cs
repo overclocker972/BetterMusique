@@ -13,6 +13,9 @@ public enum AppearanceMode { System, Light, Dark }
 /// <summary>Ce que l'économiseur d'écran affiche.</summary>
 public enum ScreenSaverMode { Turntable, Lyrics, Animation }
 
+/// <summary>Ce que le fond d'écran animé du bureau affiche (Windows).</summary>
+public enum WallpaperStyle { Artwork, Gradient, Turntable }
+
 /// <summary>Format des fichiers téléchargés par « Rechercher en ligne ».</summary>
 public enum DownloadFormat { M4a, Mp3 }
 
@@ -38,6 +41,13 @@ public static class Labels
         ScreenSaverMode.Turntable => "Tourne-disque",
         ScreenSaverMode.Lyrics => "Paroles synchronisées",
         _ => "Animation",
+    };
+
+    public static string Of(WallpaperStyle w) => w switch
+    {
+        WallpaperStyle.Artwork => "Pochette animée",
+        WallpaperStyle.Gradient => "Dégradé animé",
+        _ => "Tourne-disque",
     };
 
     public static string Of(DownloadFormat f) => f switch
@@ -118,6 +128,10 @@ public sealed class SettingsData : IEquatable<SettingsData>
     // Écran verrouillé / économiseur
     public ScreenSaverMode ScreenSaverMode { get; set; } = ScreenSaverMode.Turntable;
     public bool ShareWithScreenSaver { get; set; } = true;
+    // Fond d'écran animé (Windows) : la musique en cours en fond du bureau, désactivé par défaut.
+    public bool DesktopWallpaper { get; set; }
+    public WallpaperStyle WallpaperStyle { get; set; } = WallpaperStyle.Artwork;
+    public bool WallpaperShowsTrack { get; set; } = true;
 
     public IEnumerable<EQPreset> AllPresets => EQPreset.BuiltIn.Concat(CustomPresets);
 
@@ -188,6 +202,9 @@ public sealed class SettingsData : IEquatable<SettingsData>
         d.OnlineLyrics = V("onlineLyrics", d.OnlineLyrics);
         d.ScreenSaverMode = V("screenSaverMode", d.ScreenSaverMode);
         d.ShareWithScreenSaver = V("shareWithScreenSaver", d.ShareWithScreenSaver);
+        d.DesktopWallpaper = V("desktopWallpaper", d.DesktopWallpaper);
+        d.WallpaperStyle = V("wallpaperStyle", d.WallpaperStyle);
+        d.WallpaperShowsTrack = V("wallpaperShowsTrack", d.WallpaperShowsTrack);
         return d;
     }
 }

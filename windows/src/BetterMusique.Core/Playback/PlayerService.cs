@@ -470,7 +470,7 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
             if (tickQueued) return;
             tickQueued = true;
             Ui.Post(() => { tickQueued = false; Tick(); });
-        }, null, 100, 100);
+        }, null, 50, 50);
     }
 
     void StopTicker()

@@ -31,13 +31,14 @@
 
 **BetterMusique** est un lecteur de musique natif pour macOS, au design Liquid Glass inspiré d'Apple Music, qui lit directement un dossier de musique sur ton Mac. Contrairement à Apple Music, il détecte en temps réel chaque nouveau fichier ajouté au dossier, sans import manuel. Il est pensé pour fonctionner main dans la main avec [Downtify](#-utiliser-bettermusique-avec-downtify).
 
-**Nouveau dans la 1.3 : BetterMusique existe aussi pour Windows 10 et 11**, avec les mêmes écrans et les mêmes fonctions ([détails](#-nouveautés-de-la-13--bettermusique-pour-windows)).
+**Nouveau dans la 1.4 (Windows) : la musique en fond d'écran animé**, et des fondus enchaînés, paroles et animations corrigés ([détails](#-nouveautés-de-la-14-windows--fond-décran-animé-et-lecture-corrigée)). BetterMusique existe pour Mac et pour Windows 10 et 11 depuis la 1.3 ([détails](#-nouveautés-de-la-13--bettermusique-pour-windows)).
 
 ---
 
 ## 📖 Sommaire
 
 - [Comment ça marche](#-comment-ça-marche)
+- [Nouveautés de la 1.4 (Windows) : fond d'écran animé et lecture corrigée](#-nouveautés-de-la-14-windows--fond-décran-animé-et-lecture-corrigée)
 - [Nouveautés de la 1.3 : BetterMusique pour Windows](#-nouveautés-de-la-13--bettermusique-pour-windows)
 - [Nouveautés de la 1.2 : rechercher en ligne](#-nouveautés-de-la-12--rechercher-en-ligne)
 - [Nouveautés de la 1.1](#-nouveautés-de-la-11)
@@ -72,6 +73,13 @@
 </p>
 
 <sub>Captures réalisées avec une bibliothèque de démonstration : artistes fictifs, pochettes générées et paroles originales.</sub>
+
+## 🆕 Nouveautés de la 1.4 (Windows) : fond d'écran animé et lecture corrigée
+
+- 🖼️ **Fond d'écran animé** (facultatif, désactivé par défaut) : dans **Réglages ▸ Apparence**, active « Mettre la musique en fond d'écran ». Tant que BetterMusique est ouvert (même réduit dans la zone de notification), le morceau en cours devient le fond du bureau, derrière les icônes : **pochette animée**, **dégradé animé** ou **tourne-disque**, avec le titre et l'artiste. Il change en fondu à chaque morceau, se fige en pause ou quand une fenêtre occupe tout l'écran, et ton fond d'écran Windows revient tel quel en quittant l'app (il n'est jamais modifié).
+- 🔊 **Fondus enchaînés refaits** : BetterMusique mixe maintenant le son lui-même (fondus réguliers, enchaînements vraiment sans blanc, plus de sauts de volume ni de clics).
+- 🎤 **Paroles bien synchronisées**, qui défilent en douceur.
+- ✨ **Animations corrigées** : ouverture et fermeture du lecteur plein écran en fondu, fonds qui ne sautent plus, pochette animée fluide.
 
 ## 🆕 Nouveautés de la 1.3 : BetterMusique pour Windows
 
@@ -315,7 +323,7 @@ cd BetterMusique\windows
 
 dotnet test tests\BetterMusique.Tests          # tests unitaires (dossiers temporaires, sans réseau)
 dotnet run --project src\BetterMusique          # lancer l'app
-.\scripts\package.ps1 -Version 1.3.0            # installateur + .zip portable dans windows\artifacts
+.\scripts\package.ps1 -Version 1.4.0            # installateur + .zip portable dans windows\artifacts
 ```
 
 Les mêmes variables isolent l'app de tes données : `BM_MUSIC_DIR`, `BM_SUPPORT_DIR` (normalement `%APPDATA%\BetterMusique`), `BM_MUTE=1`. Une bibliothèque de démo fictive : `dotnet run --project tools\BetterMusique.DemoLibrary -- C:\Temp\bm-demo`.

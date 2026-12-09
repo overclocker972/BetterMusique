@@ -33,8 +33,9 @@ public static class VlcRuntime
                 }
                 else global::LibVLCSharp.Shared.Core.Initialize();
                 instance = new LibVLC("--quiet", "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--file-caching=300");
-                instance.SetUserAgent("BetterMusique", "BetterMusique/1.3.0");
-                instance.SetAppId("BetterMusique", "1.3.0", "");
+                var version = typeof(VlcRuntime).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.4.0";
+                instance.SetUserAgent("BetterMusique", "BetterMusique/" + version);
+                instance.SetAppId("BetterMusique", version, "");
             }
             catch (Exception e)
             {
@@ -53,59 +54,97 @@ public static class VlcRuntime
 }
 
 /// <summary>
-/// Moteur audio LibVLC. Deux lecteurs alternent : le morceau suivant est lancé juste avant la fin du précédent
-/// (enchaînement quasi sans blanc) ou en fondu enchaîné. Égaliseur 10 bandes, normalisation par gain, mesure du niveau.
+/// Moteur audio LibVLC + mixeur maison. LibVLC ne fait que décoder (et l'égaliseur) : il remet le son à BetterMusique,
+/// qui le mixe et l'envoie à la carte son. Les volumes ne passent donc plus par Windows, où LibVLC partage un seul
+/// réglage entre tous ses lecteurs (ce qui cassait les fondus enchaînés : les deux morceaux se disputaient le volume).
+/// Deux lecteurs alternent : le suivant est préparé un peu avant la fin, puis enchaîné à l'échantillon près
+/// ou en fondu à puissance constante.
 /// </summary>
 public sealed class VlcEngine : IAudioEngine
 {
-    sealed class Slot(MediaPlayer player)
+    sealed class Slot
     {
-        public readonly MediaPlayer Player = player;
+        public readonly MediaPlayer Player;
         public AudioRequest? Request;
-        public double Fade = 1;
+        public volatile PcmStream? Stream;
         public bool Started;
         public double PendingStart;
         public bool Ended;
         public Media? Media;
+        // Délégués conservés : LibVLC les appelle depuis ses fils.
+        public MediaPlayer.LibVLCAudioPlayCb? PlayCb;
+        public MediaPlayer.LibVLCAudioPauseCb? PauseCb;
+        public MediaPlayer.LibVLCAudioResumeCb? ResumeCb;
+        public MediaPlayer.LibVLCAudioFlushCb? FlushCb;
+        public MediaPlayer.LibVLCAudioDrainCb? DrainCb;
+        public Slot(MediaPlayer player) => Player = player;
     }
 
     public event Action<AudioEvent>? Event;
     readonly LibVLC vlc;
     readonly Slot[] slots;
+    readonly Mixer mixer = new();
+    readonly AudioOutput output;
     int current;
+    /// <summary>Morceau suivant déjà lancé (dans l'autre lecteur), et la durée du fondu prévu (0 = sans blanc).</summary>
+    Slot? preload;
+    double preloadFade;
+    /// <summary>Morceau qui s'éteint pendant un fondu enchaîné.</summary>
     Slot? outgoing;
-    DateTime fadeStart;
-    double fadeDuration;
     AudioRequest? next;
-    float volume = 0.8f;
     bool normalize;
     double crossfade;
     bool skipSameAlbum = true;
     Equalizer? equalizer;
-    bool metering;
+    bool playing;
+    DateTime idleSince = DateTime.UtcNow;
     readonly Timer timer;
     readonly object gate = new();
-    const double GaplessLead = 0.12;
+
+    /// <summary>Avance avec laquelle le morceau suivant est lancé pour un enchaînement sans blanc.</summary>
+    const double GaplessLead = 1.5;
+    /// <summary>Avance supplémentaire avant un fondu (le temps que LibVLC ouvre le fichier).</summary>
+    const double FadeLead = 0.8;
+    /// <summary>En pause depuis ce temps : la carte son est libérée (le PC peut se mettre en veille).</summary>
+    static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(8);
 
     public static VlcEngine Create() => new(VlcRuntime.Get());
 
     VlcEngine(LibVLC vlc)
     {
         this.vlc = vlc;
+        output = new AudioOutput(mixer);
         slots = [MakeSlot(), MakeSlot()];
-        timer = new Timer(_ => Tick(), null, 40, 40);
+        mixer.Event += OnMixer;
+        mixer.SetVolume(0.8f);
+        timer = new Timer(_ => Tick(), null, 30, 30);
     }
+
+    /// <summary>Sortie utilisée (autotest).</summary>
+    public string OutputKind => output.Kind;
 
     Slot MakeSlot()
     {
         var slot = new Slot(new MediaPlayer(vlc) { EnableHardwareDecoding = false });
+        slot.PlayCb = (_, samples, count, _) =>
+        {
+            if (slot.Stream is not { } s || count == 0 || samples == IntPtr.Zero) return;
+            var n = checked((int)count * PcmStream.Channels);
+            unsafe { s.Write(new ReadOnlySpan<float>((void*)samples, n)); }
+        };
+        slot.PauseCb = (_, _) => { };
+        slot.ResumeCb = (_, _) => { };
+        slot.FlushCb = (_, _) => slot.Stream?.Flush();
+        slot.DrainCb = _ => slot.Stream?.MarkEnded();
+        slot.Player.SetAudioFormat("FL32", PcmStream.Rate, PcmStream.Channels);
+        slot.Player.SetAudioCallbacks(slot.PlayCb, slot.PauseCb, slot.ResumeCb, slot.FlushCb, slot.DrainCb);
         slot.Player.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => OnEnded(slot));
         slot.Player.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => OnError(slot));
         slot.Player.LengthChanged += (_, e) =>
         {
             var id = slot.Request?.Id;
             var len = e.Length / 1000.0;
-            if (id is { } i && len > 0) ThreadPool.QueueUserWorkItem(_ => Event?.Invoke(new AudioEvent.DurationKnown(i, len)));
+            if (id is { } i && len > 0) Raise(new AudioEvent.DurationKnown(i, len));
         };
         return slot;
     }
@@ -121,48 +160,83 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
-            StopSlot(Other);
-            if (outgoing != null) { StopSlot(outgoing); outgoing = null; }
+            mixer.SetCurrent(null);
+            foreach (var s in slots) StopSlot(s);
+            outgoing = null;
+            preload = null;
             var slot = Cur;
-            StopSlot(slot);
             slot.Request = request;
-            slot.Fade = 1;
             slot.PendingStart = Math.Max(0, at);
-            slot.Started = false;
-            slot.Ended = false;
-            if (play) Launch(slot);
+            if (play)
+            {
+                Launch(slot);
+                mixer.SetCurrent(slot.Stream);
+                SetPlaying(true);
+            }
+            else SetPlaying(false);
             if (request.Duration > 0) Raise(new AudioEvent.DurationKnown(request.Id, request.Duration));
         }
     }
 
+    /// <summary>Ouvre le fichier du lecteur et commence à décoder (le son arrive dans un nouveau <see cref="PcmStream"/>).</summary>
     void Launch(Slot slot)
     {
         if (slot.Request is not { } req) return;
         var media = new Media(vlc, req.Path, FromType.FromPath);
         media.AddOption(":no-video");
         if (slot.PendingStart > 0.05) media.AddOption(":start-time=" + slot.PendingStart.ToString("0.###", CultureInfo.InvariantCulture));
+        slot.Stream = new PcmStream(req.Id, slot.PendingStart > 0.05 ? slot.PendingStart : 0, GainFor(req));
         slot.Media?.Dispose();
         slot.Media = media;
         slot.Player.Media = media;
         ApplyEqualizer(slot);
-        ApplyVolume(slot);
         slot.Started = true;
         slot.Ended = false;
         if (!slot.Player.Play()) Raise(new AudioEvent.Failed(req.Id));
     }
 
+    /// <summary>Arrête le décodage d'un lecteur. Les rappels audio ne prennent jamais <see cref="gate"/> : pas d'interblocage.</summary>
     static void StopSlot(Slot slot)
     {
         if (slot.Started) slot.Player.Stop();
+        slot.Stream = null;
         slot.Started = false;
         slot.Ended = false;
         slot.Request = null;
-        slot.Fade = 1;
+    }
+
+    void SetPlaying(bool on)
+    {
+        playing = on;
+        if (on)
+        {
+            output.Start();
+            mixer.Resume();
+        }
+        else
+        {
+            mixer.Pause();
+            idleSince = DateTime.UtcNow;
+        }
     }
 
     public void SetNext(AudioRequest? request)
     {
-        lock (gate) next = request;
+        lock (gate)
+        {
+            if (preload?.Request is { } p && request is { } r && p.Id == r.Id) return;
+            CancelPreload();
+            next = request;
+        }
+    }
+
+    /// <summary>Le morceau suivant préparé n'est plus le bon (file modifiée) : on l'abandonne.</summary>
+    void CancelPreload()
+    {
+        if (preload is not { } p) return;
+        if (p.Stream is { } s) mixer.Unqueue(s);
+        StopSlot(p);
+        preload = null;
     }
 
     public void Play()
@@ -171,19 +245,47 @@ public sealed class VlcEngine : IAudioEngine
         {
             var c = Cur;
             if (c.Request == null) return;
-            if (!c.Started || c.Ended) { if (c.Ended) c.PendingStart = 0; Launch(c); }
-            else c.Player.SetPause(false);
+            var drained = c.Stream?.Drained ?? true;
+            if (!c.Started || (c.Ended && drained))
+            {
+                if (c.Ended) c.PendingStart = 0;
+                StopSlot(c, keepRequest: true);
+                Launch(c);
+                mixer.SetCurrent(c.Stream);
+            }
+            else
+            {
+                foreach (var s in ActiveSlots()) s.Player.SetPause(false);
+            }
+            SetPlaying(true);
         }
+    }
+
+    /// <summary>Comme <see cref="StopSlot(Slot)"/>, en gardant le morceau (pour le relancer).</summary>
+    static void StopSlot(Slot slot, bool keepRequest)
+    {
+        var req = slot.Request;
+        var pending = slot.PendingStart;
+        StopSlot(slot);
+        if (keepRequest) { slot.Request = req; slot.PendingStart = pending; }
+    }
+
+    IEnumerable<Slot> ActiveSlots()
+    {
+        if (Cur.Started && !Cur.Ended) yield return Cur;
+        if (outgoing is { Started: true, Ended: false } o) yield return o;
+        if (preload is { Started: true, Ended: false } p) yield return p;
     }
 
     public void Pause()
     {
         lock (gate)
         {
-            if (outgoing != null) { StopSlot(outgoing); outgoing = null; }
-            var c = Cur;
-            if (c.Started && c.Player.IsPlaying) c.Player.SetPause(true);
-            if (c.Fade < 1) { c.Fade = 1; ApplyVolume(c); }
+            SetPlaying(false);
+            // Le décodeur s'arrête aussi : il garde sa place, la réserve déjà décodée reste dans le mixeur.
+            foreach (var s in ActiveSlots()) s.Player.SetPause(true);
+            if (!Cur.Started && Cur.Stream == null) return;
+            if (Cur.Stream is { } st) Cur.PendingStart = st.Position;
         }
     }
 
@@ -191,13 +293,29 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
-            if (outgoing != null) { StopSlot(outgoing); outgoing = null; }
+            var t = Math.Max(0, seconds);
+            if (outgoing != null) { mixer.DropOutgoing(); StopSlot(outgoing); outgoing = null; }
+            CancelPreload();
             var c = Cur;
-            if (Other.Started && Other != c) StopSlot(Other);
-            c.Fade = 1;
-            ApplyVolume(c);
-            if (c.Started && !c.Ended) c.Player.Time = (long)(Math.Max(0, seconds) * 1000);
-            else { c.PendingStart = seconds; if (c.Ended) { c.Started = false; c.Ended = false; } }
+            c.PendingStart = t;
+            if (!c.Started) return;
+            if (!c.Ended && c.Stream is { } s)
+            {
+                s.BeginSeek(t);
+                c.Player.Time = (long)(t * 1000);
+            }
+            else
+            {
+                // Le décodeur avait fini le fichier : on le rouvre à la bonne position.
+                StopSlot(c, keepRequest: true);
+                c.PendingStart = t;
+                if (playing)
+                {
+                    Launch(c);
+                    mixer.SetCurrent(c.Stream);
+                }
+                else mixer.SetCurrent(null);
+            }
         }
     }
 
@@ -205,24 +323,27 @@ public sealed class VlcEngine : IAudioEngine
     {
         lock (gate)
         {
+            mixer.SetCurrent(null);
             foreach (var s in slots) StopSlot(s);
             outgoing = null;
+            preload = null;
             next = null;
+            SetPlaying(false);
         }
     }
 
-    public void SetVolume(float v)
-    {
-        lock (gate)
-        {
-            volume = Math.Clamp(v, 0, 1);
-            foreach (var s in slots) ApplyVolume(s);
-        }
-    }
+    public void SetVolume(float v) => mixer.SetVolume(Math.Clamp(v, 0, 1));
 
     public void SetCrossfade(double seconds, bool skip)
     {
-        lock (gate) { crossfade = Math.Max(0, seconds); skipSameAlbum = skip; }
+        lock (gate)
+        {
+            var changed = Math.Abs(crossfade - seconds) > 0.01 || skipSameAlbum != skip;
+            crossfade = Math.Clamp(seconds, 0, 12);
+            skipSameAlbum = skip;
+            // Le suivant avait été préparé avec l'ancien réglage : on le préparera à nouveau.
+            if (changed && preload != null && !mixer.HasOutgoing) CancelPreload();
+        }
     }
 
     public void SetNormalization(bool on)
@@ -230,26 +351,25 @@ public sealed class VlcEngine : IAudioEngine
         lock (gate)
         {
             normalize = on;
-            foreach (var s in slots) ApplyVolume(s);
+            foreach (var s in slots)
+                if (s.Stream is { } st && s.Request is { } r) st.GainTarget = GainFor(r);
         }
     }
+
+    float GainFor(AudioRequest r) => normalize ? (float)Math.Pow(10, r.GainDb / 20.0) : 1f;
 
     public void UpdateGain(ulong id, float db)
     {
         lock (gate)
         {
             foreach (var s in slots)
-                if (s.Request is { } r && r.Id == id) { s.Request = r with { GainDb = db }; ApplyVolume(s); }
+                if (s.Request is { } r && r.Id == id)
+                {
+                    s.Request = r with { GainDb = db };
+                    if (s.Stream is { } st) st.GainTarget = GainFor(s.Request);
+                }
             if (next is { } n && n.Id == id) next = n with { GainDb = db };
         }
-    }
-
-    void ApplyVolume(Slot s)
-    {
-        var gain = normalize && s.Request is { } r ? Math.Pow(10, r.GainDb / 20.0) : 1;
-        var v = (int)Math.Round(100 * volume * gain * Math.Clamp(s.Fade, 0, 1));
-        var clamped = Math.Clamp(v, 0, 200);
-        if (s.Player.Volume != clamped) s.Player.Volume = clamped;
     }
 
     // MARK: Égaliseur
@@ -312,101 +432,135 @@ public sealed class VlcEngine : IAudioEngine
         {
             var c = Cur;
             if (c.Request is not { } r) return null;
-            if (!c.Started) return (r.Id, c.PendingStart);
-            if (c.Ended) return (r.Id, r.Duration);
-            var t = c.Player.Time;
-            return (r.Id, t < 0 ? c.PendingStart : t / 1000.0);
+            if (c.Stream is not { } s) return (r.Id, c.PendingStart);
+            if (c.Ended && s.Drained) return (r.Id, Math.Max(s.Position, r.Duration));
+            return (r.Id, mixer.PositionOf(s));
         }
     }
 
-    public void SetMetering(bool on) => metering = on;
+    public void SetMetering(bool on) { }
 
-    public double CurrentLevel() => metering ? OutputMeter.Peak() : 0;
+    /// <summary>Niveau du morceau en cours (calculé par le mixeur, indépendant du volume et des autres applications).</summary>
+    public double CurrentLevel() => mixer.Level;
 
     // MARK: Enchaînement
+
+    double LengthOf(Slot s)
+    {
+        var len = s.Player.Length;
+        return len > 0 ? len / 1000.0 : s.Request?.Duration ?? 0;
+    }
+
+    /// <summary>Durée du fondu vers <paramref name="n"/> (0 = enchaînement sans blanc). Mêmes règles que sur Mac.</summary>
+    double FadeFor(AudioRequest r, AudioRequest n, double len)
+    {
+        if (crossfade <= 0) return 0;
+        if (skipSameAlbum && r.AlbumKey.Length > 0 && r.AlbumKey == n.AlbumKey) return 0;
+        return len > crossfade * 2 + 1 ? crossfade : 0;
+    }
 
     void Tick()
     {
         AudioEvent? started = null;
         lock (gate)
         {
-            // Fondu sortant
-            if (outgoing != null)
+            if (!playing)
             {
-                var p = fadeDuration <= 0 ? 1 : (DateTime.UtcNow - fadeStart).TotalSeconds / fadeDuration;
-                var c = Cur;
-                if (p >= 1 || outgoing.Ended)
-                {
-                    StopSlot(outgoing);
-                    outgoing = null;
-                    c.Fade = 1;
-                    ApplyVolume(c);
-                }
-                else
-                {
-                    // Puissance constante : cos/sin.
-                    outgoing.Fade = Math.Cos(p * Math.PI / 2);
-                    c.Fade = Math.Sin(p * Math.PI / 2);
-                    ApplyVolume(outgoing);
-                    ApplyVolume(c);
-                }
+                if (output.IsRunning && DateTime.UtcNow - idleSince > IdleRelease) output.Stop();
+                return;
             }
             var cur = Cur;
-            if (next is not { } n || cur.Request is not { } r || !cur.Started || cur.Ended || !cur.Player.IsPlaying || outgoing != null) return;
-            var len = cur.Player.Length > 0 ? cur.Player.Length / 1000.0 : r.Duration;
-            if (len <= 0) return;
-            var remaining = len - cur.Player.Time / 1000.0;
-            var fade = crossfade > 0 && !(skipSameAlbum && n.AlbumKey == r.AlbumKey) ? Math.Min(crossfade, len / 2) : 0;
-            if (fade > 0 && remaining <= fade)
+            if (cur.Request is not { } r || cur.Stream is not { } stream || !cur.Started) return;
+            var len = LengthOf(cur);
+            var remaining = len > 0 ? len - stream.Position : double.MaxValue;
+
+            // Préparer le suivant un peu avant la fin.
+            if (next is { } n && preload == null && outgoing == null && (cur.Ended || remaining <= (crossfade > 0 ? crossfade + FadeLead : GaplessLead)))
             {
-                started = Advance(n, fade);
+                var fade = FadeFor(r, n, len);
+                if (fade == 0 || remaining <= fade + FadeLead || cur.Ended)
+                {
+                    var o = Other;
+                    StopSlot(o);
+                    o.Request = n;
+                    o.PendingStart = 0;
+                    Launch(o);
+                    preload = o;
+                    preloadFade = fade;
+                    if (fade == 0) mixer.Queue(o.Stream);
+                }
             }
-            else if (fade == 0 && remaining <= GaplessLead)
+
+            // Début du fondu enchaîné.
+            if (preload is { } p && preloadFade > 0 && p.Stream is { } incoming && remaining <= preloadFade)
             {
-                started = Advance(n, 0);
+                mixer.Crossfade(incoming, Math.Max(0.3, Math.Min(preloadFade, remaining)));
+                outgoing = cur;
+                current = Array.IndexOf(slots, p);
+                preload = null;
+                next = null;
+                started = new AudioEvent.Started(p.Request!.Id);
             }
         }
         if (started != null) Event?.Invoke(started);
     }
 
-    /// <summary>Le morceau suivant devient le morceau en cours (l'ancien finit en fondu ou s'arrête à sa fin).</summary>
-    AudioEvent Advance(AudioRequest n, double fade)
-    {
-        var old = Cur;
-        current = 1 - current;
-        var c = Cur;
-        StopSlot(c);
-        c.Request = n;
-        c.PendingStart = 0;
-        c.Fade = fade > 0 ? 0 : 1;
-        next = null;
-        Launch(c);
-        outgoing = old;
-        fadeStart = DateTime.UtcNow;
-        fadeDuration = fade > 0 ? fade : 0.5;
-        if (fade == 0) { old.Fade = 1; }
-        return new AudioEvent.Started(n.Id);
-    }
-
-    void OnEnded(Slot slot)
+    /// <summary>Événements du mixeur (fil de la carte son) : traités à part pour ne jamais la bloquer.</summary>
+    void OnMixer(MixerEvent e) => ThreadPool.QueueUserWorkItem(_ =>
     {
         AudioEvent? ev = null;
         lock (gate)
         {
-            slot.Ended = true;
-            if (slot == outgoing)
+            switch (e)
             {
-                StopSlot(slot);
-                outgoing = null;
-                Cur.Fade = 1;
-                ApplyVolume(Cur);
-                return;
+                case MixerEvent.Switched sw:
+                    // Enchaînement sans blanc : le morceau préparé est devenu le morceau en cours.
+                    if (preload?.Stream is { } ps && ps.Id == sw.Id)
+                    {
+                        var old = Cur;
+                        current = Array.IndexOf(slots, preload);
+                        preload = null;
+                        next = null;
+                        StopSlot(old);
+                        ev = new AudioEvent.Started(sw.Id);
+                    }
+                    break;
+                case MixerEvent.FadeOutDone fo:
+                    if (outgoing?.Stream is { } os && os.Id == fo.Id) { StopSlot(outgoing); outgoing = null; }
+                    break;
+                case MixerEvent.Drained d:
+                    if (Cur.Stream is not { } cs || cs.Id != d.Id) break;
+                    if (preload is { Stream: { } pst } pl)
+                    {
+                        // Fin plus tôt que prévu (durée estimée) : le suivant prend la suite tout de suite.
+                        mixer.SetCurrent(pst);
+                        var old = Cur;
+                        current = Array.IndexOf(slots, pl);
+                        preload = null;
+                        next = null;
+                        StopSlot(old);
+                        ev = new AudioEvent.Started(pst.Id);
+                    }
+                    else if (Cur.Request is { } r)
+                    {
+                        Cur.Ended = true;
+                        ev = new AudioEvent.Finished(r.Id);
+                    }
+                    break;
             }
-            if (slot != Cur || slot.Request is not { } r) return;
-            if (next is { } n) ev = Advance(n, 0);
-            else ev = new AudioEvent.Finished(r.Id);
         }
-        Event?.Invoke(ev);
+        if (ev != null) Event?.Invoke(ev);
+    });
+
+    void OnEnded(Slot slot)
+    {
+        lock (gate)
+        {
+            if (slot.Request == null) return;
+            slot.Ended = true;
+            // Le décodeur a fini ; le mixeur joue encore la réserve puis signale la fin (Drained / Switched).
+            slot.Stream?.MarkEnded();
+        }
     }
 
     void OnError(Slot slot)
@@ -415,8 +569,17 @@ public sealed class VlcEngine : IAudioEngine
         lock (gate)
         {
             id = slot.Request?.Id;
-            if (slot == outgoing) { outgoing = null; return; }
-            slot.Started = false;
+            if (slot == outgoing) { mixer.DropOutgoing(); StopSlot(slot); outgoing = null; return; }
+            if (slot == preload)
+            {
+                CancelPreload();
+                next = null;
+            }
+            else
+            {
+                slot.Stream?.MarkEnded();
+                slot.Started = false;
+            }
         }
         if (id is { } i) Event?.Invoke(new AudioEvent.Failed(i));
     }
@@ -426,6 +589,7 @@ public sealed class VlcEngine : IAudioEngine
         timer.Dispose();
         lock (gate)
         {
+            mixer.SetCurrent(null);
             foreach (var s in slots)
             {
                 try { s.Player.Stop(); } catch { }
@@ -434,33 +598,7 @@ public sealed class VlcEngine : IAudioEngine
             }
             equalizer?.Dispose();
         }
-    }
-}
-
-/// <summary>Niveau de sortie de la carte son (Windows : compteur de crête du périphérique audio par défaut).</summary>
-static class OutputMeter
-{
-#if WINDOWS
-    static NAudio.CoreAudioApi.MMDevice? device;
-    static DateTime lastLookup;
-#endif
-
-    public static double Peak()
-    {
-#if WINDOWS
-        try
-        {
-            if (device == null || DateTime.UtcNow - lastLookup > TimeSpan.FromSeconds(10))
-            {
-                lastLookup = DateTime.UtcNow;
-                using var e = new NAudio.CoreAudioApi.MMDeviceEnumerator();
-                device = e.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
-            }
-            return device.AudioMeterInformation.MasterPeakValue;
-        }
-        catch { device = null; }
-#endif
-        return 0;
+        output.Dispose();
     }
 }
 

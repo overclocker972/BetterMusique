@@ -28,6 +28,7 @@ public partial class App : Application
     public static bool IsSnapshot => Program.SnapshotDirectory != null;
     static TrayService? tray;
     static IDisposable? mediaControls;
+    static DesktopWallpaper? wallpaper;
     bool quitting;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
@@ -61,6 +62,8 @@ public partial class App : Application
                 if (!Program.StartHidden) win.Show();
                 tray = TrayService.Create(this);
                 mediaControls = MediaControls.Create(Model);
+                // Fond d'écran animé (si activé dans Réglages ▸ Apparence) : dès le lancement, avec le morceau repris.
+                if (DesktopWallpaper.IsSupported) wallpaper = new DesktopWallpaper();
                 SingleInstance.Listen(request => Dispatcher.UIThread.Post(() =>
                 {
                     ShowMainWindow();
@@ -121,6 +124,8 @@ public partial class App : Application
         if (quitting) return;
         quitting = true;
         try { Model.Shutdown(); } catch (Exception e) { Log.Write("fermeture : " + e.Message); }
+        // D'abord : le bureau retrouve tout de suite son fond d'écran Windows.
+        try { wallpaper?.Dispose(); } catch (Exception e) { Log.Write("fond d'écran animé : " + e.Message); }
         mediaControls?.Dispose();
         tray?.Dispose();
         Model.Player.Dispose();

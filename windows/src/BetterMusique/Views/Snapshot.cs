@@ -83,6 +83,22 @@ public static class Snapshot
                     await Shot(name, () => { M.Settings.Update(d => d.PlayerBackdrop = mode); M.ShowFullPlayer = true; }, 1200);
                 M.ShowFullPlayer = false;
                 M.Settings.Update(d => d.PlayerBackdrop = PlayerBackdrop.Artwork);
+
+                // Fond d'écran animé du bureau (ici dans une fenêtre ordinaire, sans le glisser derrière les icônes).
+                foreach (var (style, name) in new[]
+                         {
+                             (WallpaperStyle.Artwork, "19a-fond-ecran-pochette"), (WallpaperStyle.Gradient, "19b-fond-ecran-degrade"),
+                             (WallpaperStyle.Turntable, "19c-fond-ecran-tourne-disque"),
+                         })
+                {
+                    if (!Want(name)) continue;
+                    M.Settings.Update(d => { d.WallpaperStyle = style; d.WallpaperShowsTrack = true; });
+                    var ww = new Window { Width = 1280, Height = 720, SystemDecorations = SystemDecorations.None, Content = new WallpaperView() };
+                    ww.Show();
+                    await Shot(name, null, 1200, ww);
+                    ww.Close();
+                }
+                M.Settings.Update(d => d.WallpaperStyle = WallpaperStyle.Artwork);
             }
 
             await Shot("16-ajouter-a-une-playlist", () =>

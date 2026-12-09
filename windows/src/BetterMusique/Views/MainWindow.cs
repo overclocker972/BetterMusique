@@ -1,15 +1,19 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using BetterMusique.Core.Library;
 using BetterMusique.Core.Model;
 using BetterMusique.Core.Services;
 using BetterMusique.Core.Util;
+using BetterMusique.Platform;
 using BetterMusique.Ui;
 
 namespace BetterMusique.Views;
@@ -28,6 +32,8 @@ public sealed class MainWindow : Window, IDialogHost
     readonly Panel main = new();
     readonly ContentControl detail = new();
     readonly Panel fullPlayerLayer = new() { IsVisible = false, Opacity = 0 };
+    readonly ContentControl fullPlayerBackdrop = new(), fullPlayerContent = new();
+    int fullPlayerGeneration;
     readonly TextBox search;
     string? detailKey;
 
@@ -65,14 +71,19 @@ public sealed class MainWindow : Window, IDialogHost
         content.Margin = new Thickness(SidebarWidth, 0, 0, 0);
 
         var bottom = new BottomBar { Margin = new Thickness(SidebarWidth + 20, 0, 20, 14) };
+        // La barre du bas glisse jusqu'à sa place quand le lecteur plein écran s'ouvre ou se ferme (au lieu de sauter).
+        if (!Shell.ReduceMotion)
+            bottom.Transitions = [new ThicknessTransition { Property = MarginProperty, Duration = TimeSpan.FromMilliseconds(300), Easing = new CubicEaseOut() }];
         bottom.Watch(M, [nameof(AppModel.ShowFullPlayer)], () =>
             bottom.Margin = new Thickness(M.ShowFullPlayer ? 20 : SidebarWidth + 20, 0, 20, 14));
 
         // Lecteur plein écran (par-dessus tout, barre latérale comprise).
-        fullPlayerLayer.Transitions = [new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(280) }];
         fullPlayerLayer.Children.Add(new Border { Background = Brushes.Black });
-        fullPlayerLayer.Children.Add(new Live(() => M.ShowFullPlayer ? Backdrops.FullPlayer() : new Control(), (M, [nameof(AppModel.ShowFullPlayer)])));
-        fullPlayerLayer.Children.Add(new Live(() => M.ShowFullPlayer ? new FullPlayerView() : new Control(), (M, [nameof(AppModel.ShowFullPlayer)])));
+        // Contenu créé avant le fondu d'ouverture et gardé jusqu'à la fin du fondu de fermeture
+        // (avant : il apparaissait après le début du fondu et disparaissait d'un coup à la fermeture).
+        fullPlayerLayer.Children.Add(fullPlayerBackdrop);
+        fullPlayerLayer.Children.Add(fullPlayerContent);
+        fullPlayerContent.RenderTransformOrigin = RelativePoint.Center;
         var drag = DragStrip();
         drag.IsHitTestVisible = true;
         fullPlayerLayer.Children.Add(drag);
@@ -159,17 +170,43 @@ public sealed class MainWindow : Window, IDialogHost
         Dispatcher.UIThread.Post(() => page.Opacity = 1, DispatcherPriority.Render);
     }
 
+    static readonly TransformOperations PlayerShown = TransformOperations.Parse("scale(1)");
+    static readonly TransformOperations PlayerHidden = TransformOperations.Parse("scale(0.97)");
+
     void ShowFullPlayer()
     {
+        var generation = ++fullPlayerGeneration;
+        var reduce = Shell.ReduceMotion;
+        fullPlayerLayer.Transitions = reduce ? null : [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(280), Easing = new CubicEaseOut() }];
+        fullPlayerContent.Transitions = reduce ? null : [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(320), Easing = new CubicEaseOut() }];
         if (M.ShowFullPlayer)
         {
+            if (fullPlayerContent.Content == null)
+            {
+                fullPlayerBackdrop.Content = Backdrops.FullPlayer();
+                fullPlayerContent.Content = new FullPlayerView();
+                fullPlayerContent.RenderTransform = PlayerHidden;
+            }
             fullPlayerLayer.IsVisible = true;
-            Dispatcher.UIThread.Post(() => fullPlayerLayer.Opacity = 1, DispatcherPriority.Render);
+            // Une image avec le contenu déjà en place, puis le fondu.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != fullPlayerGeneration) return;
+                fullPlayerLayer.Opacity = 1;
+                fullPlayerContent.RenderTransform = PlayerShown;
+            }, DispatcherPriority.Render);
         }
         else
         {
             fullPlayerLayer.Opacity = 0;
-            DispatcherTimer.RunOnce(() => { if (!M.ShowFullPlayer) fullPlayerLayer.IsVisible = false; }, TimeSpan.FromMilliseconds(300));
+            fullPlayerContent.RenderTransform = PlayerHidden;
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (generation != fullPlayerGeneration || M.ShowFullPlayer) return;
+                fullPlayerLayer.IsVisible = false;
+                fullPlayerBackdrop.Content = null;
+                fullPlayerContent.Content = null;
+            }, TimeSpan.FromMilliseconds(reduce ? 0 : 320));
         }
     }
 

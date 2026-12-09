@@ -1,0 +1,384 @@
+namespace BetterMusique.Core.Playback;
+
+/// <summary>
+/// Son d'un morceau en cours de décodage : PCM float stéréo 48 kHz, écrit par le décodeur (LibVLC, sur son fil)
+/// et lu par le <see cref="Mixer"/> (fil de la carte son). Sait où il en est : position = départ + images jouées.
+/// </summary>
+public sealed class PcmStream
+{
+    public const int Rate = 48000;
+    public const int Channels = 2;
+
+    public ulong Id { get; }
+    readonly object gate = new();
+    readonly Queue<float[]> chunks = new();
+    int headOffset;
+    long bufferedSamples;
+    double basePosition;
+    long playedFrames;
+    bool sourceEnded;
+    bool discarding;
+    DateTime discardUntil;
+
+    /// <summary>Gain de normalisation visé (linéaire) ; le mixeur s'en approche en douceur.</summary>
+    public volatile float GainTarget;
+    /// <summary>Gain réellement appliqué (fil du mixeur uniquement).</summary>
+    internal float GainNow;
+    /// <summary>Assez de son en réserve pour commencer (ou recommencer après un manque) sans craquement.</summary>
+    internal bool Primed;
+
+    public PcmStream(ulong id, double startPosition, float gain = 1)
+    {
+        Id = id;
+        basePosition = Math.Max(0, startPosition);
+        GainTarget = gain;
+        GainNow = gain;
+    }
+
+    public long BufferedFrames { get { lock (gate) return bufferedSamples / Channels; } }
+
+    /// <summary>Le décodeur n'enverra plus rien (fin du fichier).</summary>
+    public bool SourceEnded { get { lock (gate) return sourceEnded; } }
+
+    /// <summary>Fin du fichier atteinte et tout le son déjà joué.</summary>
+    public bool Drained { get { lock (gate) return sourceEnded && bufferedSamples == 0; } }
+
+    /// <summary>Position (secondes) du son envoyé à la carte son.</summary>
+    public double Position { get { lock (gate) return basePosition + (double)playedFrames / Rate; } }
+
+    /// <summary>Durée déjà envoyée à la carte son depuis le départ ou le dernier saut (secondes).</summary>
+    public double PlayedSeconds { get { lock (gate) return (double)playedFrames / Rate; } }
+
+    /// <summary>Le décodeur envoie des échantillons (entrelacés gauche/droite).</summary>
+    public void Write(ReadOnlySpan<float> samples)
+    {
+        if (samples.Length == 0) return;
+        lock (gate)
+        {
+            if (discarding)
+            {
+                // Après un saut : on jette ce qui précède le « vidage » du décodeur (sauf s'il ne vient jamais).
+                if (DateTime.UtcNow < discardUntil) return;
+                discarding = false;
+            }
+            chunks.Enqueue(samples.ToArray());
+            bufferedSamples += samples.Length;
+            sourceEnded = false;
+        }
+    }
+
+    /// <summary>Le décodeur vide ses tampons (saut) : ce qui arrive ensuite correspond à la nouvelle position.</summary>
+    public void Flush()
+    {
+        lock (gate)
+        {
+            // Fin de fichier : LibVLC vide aussi ses tampons en s'arrêtant. La réserve est alors la fin du morceau,
+            // pas un reste d'avant un saut : on la garde (sinon les dernières ~0,3 s étaient coupées).
+            if (sourceEnded) return;
+            chunks.Clear();
+            headOffset = 0;
+            bufferedSamples = 0;
+            discarding = false;
+            Primed = false;
+        }
+    }
+
+    /// <summary>On demande un saut à <paramref name="seconds"/> : la réserve est vidée, la position repart de là.</summary>
+    public void BeginSeek(double seconds, bool awaitFlush = true)
+    {
+        lock (gate)
+        {
+            chunks.Clear();
+            headOffset = 0;
+            bufferedSamples = 0;
+            basePosition = Math.Max(0, seconds);
+            playedFrames = 0;
+            sourceEnded = false;
+            discarding = awaitFlush;
+            discardUntil = DateTime.UtcNow.AddMilliseconds(600);
+            Primed = false;
+        }
+    }
+
+    public void MarkEnded()
+    {
+        lock (gate) sourceEnded = true;
+    }
+
+    /// <summary>Copie jusqu'à <paramref name="frames"/> images dans <paramref name="dest"/>. Renvoie le nombre d'images copiées.</summary>
+    internal int Read(Span<float> dest, int frames)
+    {
+        lock (gate)
+        {
+            var wanted = (int)Math.Min((long)frames * Channels, bufferedSamples);
+            var copied = 0;
+            while (copied < wanted)
+            {
+                var head = chunks.Peek();
+                var n = Math.Min(head.Length - headOffset, wanted - copied);
+                head.AsSpan(headOffset, n).CopyTo(dest.Slice(copied, n));
+                copied += n;
+                headOffset += n;
+                if (headOffset >= head.Length) { chunks.Dequeue(); headOffset = 0; }
+            }
+            bufferedSamples -= copied;
+            var read = copied / Channels;
+            playedFrames += read;
+            return read;
+        }
+    }
+}
+
+public abstract record MixerEvent
+{
+    /// <summary>Enchaînement sans blanc : ce morceau prend la suite (le précédent est fini).</summary>
+    public sealed record Switched(ulong Id) : MixerEvent;
+    /// <summary>Le morceau en cours est entièrement joué et rien ne suit.</summary>
+    public sealed record Drained(ulong Id) : MixerEvent;
+    /// <summary>Le morceau sortant d'un fondu enchaîné n'est plus audible (on peut arrêter son décodeur).</summary>
+    public sealed record FadeOutDone(ulong Id) : MixerEvent;
+}
+
+/// <summary>
+/// Mixeur logiciel : un morceau en cours, éventuellement un morceau sortant (fondu enchaîné à puissance constante)
+/// et un morceau suivant déjà prêt (enchaînement sans blanc, à l'échantillon près). Volume, normalisation,
+/// pause et reprise appliqués en rampes courtes : aucun clic, aucun saut de volume.
+/// </summary>
+public sealed class Mixer
+{
+    public const int Rate = PcmStream.Rate;
+    public const int Channels = PcmStream.Channels;
+    /// <summary>Réserve demandée avant de jouer un morceau (le décodeur livre en temps réel avec un peu d'avance).</summary>
+    public const double PrimeSeconds = 0.15;
+
+    readonly object gate = new();
+    PcmStream? current, queued, outgoing;
+    long fadeLength, fadePos;
+    float volumeTarget = 0.8f, volumeNow = 0.8f;
+    bool paused = true;
+    float pauseGain;
+    float[] scratch = new float[4096];
+    float[] master = new float[2048], fadeIn = new float[2048], fadeOut = new float[2048];
+    double level;
+    readonly List<MixerEvent> pending = new();
+
+    /// <summary>Événements, appelés hors verrou depuis le fil de la carte son.</summary>
+    public event Action<MixerEvent>? Event;
+
+    /// <summary>Retard de la carte son (secondes) : retiré de la position pour coller à ce qu'on entend.</summary>
+    public double OutputLatency { get; set; }
+
+    static readonly float VolumeStep = 1f / (0.04f * Rate);
+    static readonly float PauseStep = 1f / (0.025f * Rate);
+    static readonly float GainStep = 1f / (0.15f * Rate);
+
+    // MARK: Commandes
+
+    /// <summary>Nouveau morceau en cours (tout le reste est abandonné).</summary>
+    public void SetCurrent(PcmStream? stream)
+    {
+        lock (gate)
+        {
+            current = stream;
+            queued = null;
+            outgoing = null;
+            fadeLength = fadePos = 0;
+        }
+    }
+
+    /// <summary>Morceau qui suivra le morceau en cours sans aucun blanc.</summary>
+    public void Queue(PcmStream? stream)
+    {
+        lock (gate) queued = stream;
+    }
+
+    public void Unqueue(PcmStream stream)
+    {
+        lock (gate) if (queued == stream) queued = null;
+    }
+
+    /// <summary>
+    /// Fondu enchaîné : <paramref name="incoming"/> devient le morceau en cours et monte pendant que l'actuel descend.
+    /// </summary>
+    public void Crossfade(PcmStream incoming, double seconds)
+    {
+        lock (gate)
+        {
+            if (outgoing != null) pending.Add(new MixerEvent.FadeOutDone(outgoing.Id));
+            outgoing = current;
+            current = incoming;
+            if (queued == incoming) queued = null;
+            fadeLength = Math.Max(1, (long)(seconds * Rate));
+            fadePos = 0;
+            if (outgoing == null) fadeLength = 0;
+        }
+        RaisePending();
+    }
+
+    /// <summary>Arrête net le morceau sortant (saut, nouveau morceau).</summary>
+    public void DropOutgoing()
+    {
+        lock (gate)
+        {
+            outgoing = null;
+            fadeLength = fadePos = 0;
+        }
+    }
+
+    public bool HasOutgoing { get { lock (gate) return outgoing != null; } }
+
+    public void Pause() { lock (gate) paused = true; }
+    public void Resume() { lock (gate) paused = false; }
+    public bool IsPaused { get { lock (gate) return paused; } }
+
+    /// <summary>Volume (0…1, linéaire comme sur Mac).</summary>
+    public void SetVolume(float v) { lock (gate) volumeTarget = Math.Clamp(v, 0, 1); }
+
+    /// <summary>Niveau sonore récent (moyenne quadratique, 0…1) du morceau en cours, avant volume.</summary>
+    public double Level { get { lock (gate) return level; } }
+
+    /// <summary>Position du morceau en cours telle qu'on l'entend.</summary>
+    public double PositionOf(PcmStream stream)
+    {
+        var p = stream.Position;
+        bool playing;
+        lock (gate) playing = stream == current && !paused;
+        // Le retard de la carte son ne compte que pour le son effectivement parti (jamais avant le point de départ).
+        return playing ? p - Math.Min(OutputLatency, stream.PlayedSeconds) : p;
+    }
+
+    // MARK: Rendu (fil de la carte son)
+
+    /// <summary>Remplit <paramref name="output"/> (stéréo entrelacée). Renvoie toujours la longueur demandée.</summary>
+    public int Read(Span<float> output)
+    {
+        output.Clear();
+        var frames = output.Length / Channels;
+        lock (gate)
+        {
+            if (frames == 0) return output.Length;
+            if (paused && pauseGain <= 0)
+            {
+                // En pause : on ne consomme rien (la position reste exacte).
+                volumeNow = volumeTarget;
+                level *= 0.8;
+                return output.Length;
+            }
+            if (scratch.Length < frames * Channels) scratch = new float[frames * Channels];
+            if (master.Length < frames) { master = new float[frames]; fadeIn = new float[frames]; fadeOut = new float[frames]; }
+
+            // Gain commun par image : volume et pause, en rampes.
+            var pauseTarget = paused ? 0f : 1f;
+            for (var i = 0; i < frames; i++)
+            {
+                volumeNow = Approach(volumeNow, volumeTarget, VolumeStep);
+                pauseGain = Approach(pauseGain, pauseTarget, PauseStep);
+                master[i] = volumeNow * Curve(pauseGain);
+            }
+
+            // Fondu enchaîné (puissance constante : cos / sin).
+            var fading = outgoing != null && fadeLength > 0;
+            if (fading)
+            {
+                for (var i = 0; i < frames; i++)
+                {
+                    var p = Math.Min(1.0, (double)(fadePos + i) / fadeLength);
+                    fadeIn[i] = (float)Math.Sin(p * Math.PI / 2);
+                    fadeOut[i] = (float)Math.Cos(p * Math.PI / 2);
+                }
+            }
+
+            double sumSquares = 0;
+            long counted = 0;
+
+            // Morceau en cours, avec enchaînement sans blanc sur le suivant.
+            var pos = 0;
+            while (pos < frames && current is { } cur)
+            {
+                if (!cur.Primed)
+                {
+                    if (cur.BufferedFrames >= PrimeSeconds * Rate || cur.SourceEnded) cur.Primed = true;
+                    else break;
+                }
+                var want = frames - pos;
+                var got = cur.Read(scratch, want);
+                for (var i = 0; i < got; i++)
+                {
+                    var f = pos + i;
+                    cur.GainNow = Approach(cur.GainNow, cur.GainTarget, GainStep);
+                    var g = master[f] * cur.GainNow * (fading ? fadeIn[f] : 1f);
+                    var l = scratch[i * 2];
+                    var r = scratch[i * 2 + 1];
+                    sumSquares += l * l + r * r;
+                    output[f * 2] += l * g;
+                    output[f * 2 + 1] += r * g;
+                }
+                counted += got;
+                pos += got;
+                if (got >= want) break;
+                if (cur.Drained)
+                {
+                    if (queued is { } next)
+                    {
+                        current = next;
+                        queued = null;
+                        // Aucune réserve à attendre : la suite se colle à l'image près si elle est déjà là.
+                        next.Primed = next.BufferedFrames > 0 || next.SourceEnded;
+                        pending.Add(new MixerEvent.Switched(next.Id));
+                        continue;
+                    }
+                    current = null;
+                    pending.Add(new MixerEvent.Drained(cur.Id));
+                }
+                else cur.Primed = false;   // manque passager : on reconstitue une petite réserve
+                break;
+            }
+
+            // Morceau sortant.
+            if (outgoing is { } outStream)
+            {
+                var got = outStream.Read(scratch, frames);
+                for (var i = 0; i < got; i++)
+                {
+                    outStream.GainNow = Approach(outStream.GainNow, outStream.GainTarget, GainStep);
+                    var g = master[i] * outStream.GainNow * (fading ? fadeOut[i] : 0f);
+                    output[i * 2] += scratch[i * 2] * g;
+                    output[i * 2 + 1] += scratch[i * 2 + 1] * g;
+                }
+                fadePos += frames;
+                if (fadePos >= fadeLength || (got < frames && outStream.Drained))
+                {
+                    pending.Add(new MixerEvent.FadeOutDone(outStream.Id));
+                    outgoing = null;
+                    fadeLength = fadePos = 0;
+                }
+            }
+
+            // Pas de saturation quand deux morceaux se superposent.
+            for (var i = 0; i < output.Length; i++) output[i] = Math.Clamp(output[i], -1f, 1f);
+
+            var rms = counted > 0 ? Math.Sqrt(sumSquares / (counted * Channels)) : 0;
+            level = rms > level ? level + (rms - level) * 0.5 : level + (rms - level) * 0.15;
+        }
+        RaisePending();
+        return output.Length;
+    }
+
+    void RaisePending()
+    {
+        MixerEvent[] events;
+        lock (gate)
+        {
+            if (pending.Count == 0) return;
+            events = pending.ToArray();
+            pending.Clear();
+        }
+        foreach (var e in events) Event?.Invoke(e);
+    }
+
+    static float Approach(float value, float target, float step) =>
+        value < target ? Math.Min(target, value + step) : Math.Max(target, value - step);
+
+    /// <summary>Rampe de pause adoucie (sinus) : pas de « clic » à l'arrêt ni à la reprise.</summary>
+    static float Curve(float x) => (float)(0.5 - 0.5 * Math.Cos(Math.Clamp(x, 0, 1) * Math.PI));
+}

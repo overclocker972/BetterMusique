@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using BetterMusique.Core.Model;
 
 namespace BetterMusique.Visuals;
@@ -79,13 +80,16 @@ public sealed class KenBurnsArtwork : Panel
 
     void Sync()
     {
-        image.Source = Artwork;
+        // Flou calculé une fois pour toutes sur une petite image (avant : recalculé à chaque image de l'animation,
+        // sur tout l'écran, d'où des saccades). Agrandie, une image floue reste parfaitement lisse.
+        var blurred = Blurred && Artwork != null ? BlurCache.Get(Artwork) : null;
+        image.Source = blurred ?? Artwork;
+        image.Effect = Blurred && blurred == null && Artwork != null ? new ImmutableBlurEffect(28) : null;
         image.IsVisible = Artwork != null;
         mesh.IsVisible = Artwork == null;
         mesh.Palette = Palette;
-        var fx = Blurred ? new BlurEffect { Radius = 28 } : null;
-        image.Effect = fx;
-        mesh.Effect = fx;
+        // Le dégradé est déjà très flou par nature : un léger flou suffit.
+        mesh.Effect = Blurred && Artwork == null ? new ImmutableBlurEffect(12) : null;
     }
 
     void Step()
@@ -99,6 +103,85 @@ public sealed class KenBurnsArtwork : Panel
         var tr = new TransformGroup { Children = { new ScaleTransform(zoom, zoom), new TranslateTransform(dx, dy) } };
         image.RenderTransform = tr;
         mesh.RenderTransform = tr;
+    }
+}
+
+/// <summary>Versions floues des pochettes (une seule en mémoire : celle du morceau en cours).</summary>
+public static class BlurCache
+{
+    const int Size = 360;
+    static Bitmap? source;
+    static Bitmap? result;
+    /// <summary>Anciennes versions encore affichées pendant un fondu : libérées un peu plus tard.</summary>
+    static readonly Queue<Bitmap> retired = new();
+
+    public static Bitmap? Get(Bitmap artwork)
+    {
+        if (ReferenceEquals(source, artwork) && result != null) return result;
+        try
+        {
+            // Pochette ramenée à 360 px (recadrée comme à l'écran), puis floutée ici : le rendu hors écran
+            // d'Avalonia ignore les effets, le flou est donc calculé directement sur les pixels.
+            var holder = new Panel { Width = Size, Height = Size, ClipToBounds = true, Background = Brushes.Black };
+            holder.Children.Add(new Image { Source = artwork, Stretch = Stretch.UniformToFill, Width = Size, Height = Size });
+            holder.Measure(new Size(Size, Size));
+            holder.Arrange(new Rect(0, 0, Size, Size));
+            using var rtb = new RenderTargetBitmap(new PixelSize(Size, Size));
+            rtb.Render(holder);
+            var pixels = new byte[Size * Size * 4];
+            unsafe
+            {
+                fixed (byte* p = pixels) rtb.CopyPixels(new PixelRect(0, 0, Size, Size), (IntPtr)p, pixels.Length, Size * 4);
+            }
+            GaussianApprox(pixels, Size, Size, Size / 40);
+            var wb = new WriteableBitmap(new PixelSize(Size, Size), new Vector(96, 96), rtb.Format ?? PixelFormat.Bgra8888, rtb.AlphaFormat ?? AlphaFormat.Premul);
+            using (var fb = wb.Lock())
+                for (var y = 0; y < Size; y++)
+                    System.Runtime.InteropServices.Marshal.Copy(pixels, y * Size * 4, fb.Address + y * fb.RowBytes, Size * 4);
+            if (result != null) retired.Enqueue(result);
+            while (retired.Count > 3) retired.Dequeue().Dispose();
+            source = artwork;
+            result = wb;
+            return wb;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Flou quasi gaussien : trois flous en boîte successifs, horizontaux puis verticaux (bords étendus).</summary>
+    public static void GaussianApprox(byte[] px, int w, int h, int radius)
+    {
+        if (radius < 1) return;
+        var tmp = new byte[px.Length];
+        for (var pass = 0; pass < 3; pass++)
+        {
+            BoxBlur(px, tmp, w, h, radius, 4, w * 4);   // lignes
+            BoxBlur(tmp, px, h, w, radius, w * 4, 4);   // colonnes
+        }
+    }
+
+    /// <summary>Flou en boîte sur <paramref name="lines"/> lignes de <paramref name="len"/> pixels.</summary>
+    static void BoxBlur(byte[] src, byte[] dst, int len, int lines, int r, int step, int lineStep)
+    {
+        var window = 2 * r + 1;
+        for (var line = 0; line < lines; line++)
+        {
+            var start = line * lineStep;
+            for (var c = 0; c < 4; c++)
+            {
+                var sum = 0;
+                for (var k = -r; k <= r; k++) sum += src[start + Math.Clamp(k, 0, len - 1) * step + c];
+                for (var i = 0; i < len; i++)
+                {
+                    dst[start + i * step + c] = (byte)(sum / window);
+                    var add = Math.Min(len - 1, i + r + 1);
+                    var remove = Math.Max(0, i - r);
+                    sum += src[start + add * step + c] - src[start + remove * step + c];
+                }
+            }
+        }
     }
 }
 

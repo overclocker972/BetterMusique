@@ -31,13 +31,14 @@
 
 **BetterMusique** is a native music player for macOS, with a Liquid Glass design inspired by Apple Music, that plays a music folder on your Mac directly. Unlike Apple Music, it detects every new file added to the folder in real time — no manual import. It is designed to work hand in hand with [Downtify](#-using-bettermusique-with-downtify).
 
-**New in 1.3: BetterMusique is also available for Windows 10 and 11**, with the same screens and features ([details](#-whats-new-in-13-bettermusique-for-windows)).
+**New in 1.4 (Windows): your music as an animated wallpaper**, plus fixed crossfades, lyrics and animations ([details](#-whats-new-in-14-windows-animated-wallpaper-and-playback-fixes)). BetterMusique has been available for Mac and for Windows 10 and 11 since 1.3 ([details](#-whats-new-in-13-bettermusique-for-windows)).
 
 ---
 
 ## 📖 Contents
 
 - [How it works](#-how-it-works)
+- [What's new in 1.4 (Windows): animated wallpaper and playback fixes](#-whats-new-in-14-windows-animated-wallpaper-and-playback-fixes)
 - [What's new in 1.3: BetterMusique for Windows](#-whats-new-in-13-bettermusique-for-windows)
 - [What's new in 1.2: search online](#-whats-new-in-12-search-online)
 - [What's new in 1.1](#-whats-new-in-11)
@@ -72,6 +73,13 @@
 </p>
 
 <sub>Screenshots taken with a demo library: fictional artists, generated artwork and original lyrics. The interface is in French for now.</sub>
+
+## 🆕 What's new in 1.4 (Windows): animated wallpaper and playback fixes
+
+- 🖼️ **Animated wallpaper** (optional, off by default): in **Settings ▸ Appearance**, turn on “Mettre la musique en fond d'écran”. While BetterMusique is open (even minimized to the notification area), the song playing becomes your desktop background, behind the icons: **animated artwork**, **animated gradient** or **turntable**, with the title and artist. It changes with a crossfade at each song, freezes when paused or when a window fills the screen, and your Windows wallpaper comes back untouched when you quit (it is never modified).
+- 🔊 **Crossfades rebuilt**: BetterMusique now mixes the sound itself (smooth fades, truly gapless transitions, no more volume jumps or clicks).
+- 🎤 **Lyrics in sync**, scrolling smoothly.
+- ✨ **Animations fixed**: the full-screen player fades in and out, backgrounds no longer jump, smooth animated artwork.
 
 ## 🆕 What's new in 1.3: BetterMusique for Windows
 
@@ -315,7 +323,7 @@ cd BetterMusique\windows
 
 dotnet test tests\BetterMusique.Tests          # unit tests (temporary folders, no network)
 dotnet run --project src\BetterMusique          # run the app
-.\scripts\package.ps1 -Version 1.3.0            # installer + portable .zip in windows\artifacts
+.\scripts\package.ps1 -Version 1.4.0            # installer + portable .zip in windows\artifacts
 ```
 
 The same variables isolate the app from your own data: `BM_MUSIC_DIR`, `BM_SUPPORT_DIR` (normally `%APPDATA%\BetterMusique`), `BM_MUTE=1`. A fictional demo library: `dotnet run --project tools\BetterMusique.DemoLibrary -- C:\Temp\bm-demo`.

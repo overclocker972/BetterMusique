@@ -58,9 +58,37 @@ static class SelfTest
                 if (pos > 1.0 && duration != null) break;
             }
             engine.Stop();
+            lines.Add("      sortie audio : " + engine.OutputKind);
             if (failed) return "fichier refusé par le moteur";
             if (pos <= 0.5) return $"la position n'avance pas ({pos:0.00} s)";
             return duration is > 0 ? null : "durée inconnue";
+        });
+        Check("fondu enchaîné (3 s)", () => Transition(files, 3, lines));
+        Check("enchaînement sans blanc", () => Transition(files, 0, lines));
+        Check("saut et pause (position exacte)", () =>
+        {
+            if (files.Count == 0) return "pas de fichier";
+            using var engine = VlcEngine.Create();
+            engine.SetVolume(0);
+            engine.Start(new AudioRequest(1, files[0], 0, "", 0), 0, true);
+            Thread.Sleep(1200);
+            engine.Seek(6);
+            Thread.Sleep(1000);
+            var afterSeek = engine.Position()?.Seconds ?? 0;
+            engine.Pause();
+            Thread.Sleep(150);
+            var paused = engine.Position()?.Seconds ?? 0;
+            Thread.Sleep(800);
+            var stillPaused = engine.Position()?.Seconds ?? 0;
+            engine.Play();
+            Thread.Sleep(700);
+            var resumed = engine.Position()?.Seconds ?? 0;
+            engine.Stop();
+            lines.Add($"      saut à 6 s → {afterSeek:0.00} s après 1 s ; pause {paused:0.00} → {stillPaused:0.00} ; reprise {resumed:0.00}");
+            if (afterSeek < 6.5 || afterSeek > 7.3) return $"position après le saut : {afterSeek:0.00} s (attendu ≈ 7)";
+            if (Math.Abs(stillPaused - paused) > 0.02) return "la position bouge pendant la pause";
+            if (resumed - stillPaused < 0.3) return "la lecture ne reprend pas";
+            return null;
         });
         Check("mesure du volume (normalisation)", () =>
         {
@@ -76,13 +104,62 @@ static class SelfTest
             !OperatingSystem.IsWindows() || ScreenSaverSetup.BundledSaver != null ? null : "BetterMusique.scr absent à côté de l'exe");
 
         lines.Add(ok ? "RÉSULTAT : OK" : "RÉSULTAT : ÉCHEC");
-        try
-        {
-            if (Path.GetDirectoryName(Path.GetFullPath(reportPath)) is { } d) Directory.CreateDirectory(d);
-            File.WriteAllLines(reportPath, lines);
-        }
-        catch { }
-        foreach (var l in lines) Console.WriteLine(l);
+        WriteReport();
         return ok ? 0 : 1;
+
+        void WriteReport()
+        {
+            try
+            {
+                if (Path.GetDirectoryName(Path.GetFullPath(reportPath)) is { } d) Directory.CreateDirectory(d);
+                File.WriteAllLines(reportPath, lines);
+            }
+            catch { }
+            foreach (var l in lines) Console.WriteLine(l);
+        }
+    }
+
+    /// <summary>
+    /// Fin d'un morceau puis le suivant : le changement doit arriver au bon moment (début du fondu, ou fin exacte du
+    /// morceau sans fondu) et le suivant doit ensuite avancer normalement.
+    /// </summary>
+    static string? Transition(List<string> files, double fade, List<string> lines)
+    {
+        if (files.Count < 2) return "il faut deux fichiers";
+        using var engine = VlcEngine.Create();
+        double? length = null;
+        DateTime? startedAt = null;
+        var failed = false;
+        engine.Event += e =>
+        {
+            if (e is AudioEvent.DurationKnown { Id: 1 } d) length = d.Seconds;
+            if (e is AudioEvent.Started { Id: 2 }) startedAt ??= DateTime.UtcNow;
+            if (e is AudioEvent.Failed) failed = true;
+        };
+        engine.SetVolume(0);
+        engine.SetCrossfade(fade, false);
+        // Durée réelle d'abord (on démarre 5 s avant la fin).
+        engine.Start(new AudioRequest(1, files[0], 0, "a", 0), 0, false);
+        engine.Play();
+        var wait = DateTime.UtcNow.AddSeconds(5);
+        while (length == null && DateTime.UtcNow < wait) Thread.Sleep(50);
+        if (length is not { } len) return "durée inconnue";
+        engine.Start(new AudioRequest(1, files[0], 0, "a", len), len - 5, true);
+        engine.SetNext(new AudioRequest(2, files[1], 0, "b", 0));
+        var t0 = DateTime.UtcNow;
+        var end = t0.AddSeconds(9);
+        while (startedAt == null && DateTime.UtcNow < end && !failed) Thread.Sleep(20);
+        if (failed) return "fichier refusé";
+        if (startedAt is not { } at) return "le morceau suivant n'a pas démarré";
+        var delay = (at - t0).TotalSeconds;
+        Thread.Sleep(1500);
+        var pos = engine.Position();
+        engine.Stop();
+        // Sans fondu : le suivant commence à la fin (5 s) ; avec fondu : au début du fondu (5 - fondu).
+        var expected = 5 - fade;
+        lines.Add($"      changement après {delay:0.00} s (attendu ≈ {expected:0.0}) ; suivant à {pos?.Seconds:0.00} s 1,5 s plus tard");
+        if (Math.Abs(delay - expected) > 0.35) return $"changement à {delay:0.00} s au lieu de ≈ {expected:0.0} s";
+        if (pos is not { Id: 2 } p || p.Seconds < 1.0 || p.Seconds > 2.0) return $"position du suivant inattendue ({pos?.Seconds:0.00} s)";
+        return null;
     }
 }

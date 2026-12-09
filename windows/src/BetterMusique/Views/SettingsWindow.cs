@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using BetterMusique.Core.Model;
 using BetterMusique.Core.Services;
 using BetterMusique.Platform;
@@ -21,7 +22,7 @@ public static class AppInfo
     {
         get
         {
-            var v = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "1.3.0";
+            var v = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "1.4.0";
             return v.Split('+')[0];
         }
     }
@@ -341,6 +342,55 @@ public static class SettingsPages
         yield return S.Card("Effet verre",
             "S'applique à toute l'app : barre latérale, recherche, cartes, boutons, mini-lecteur, lecteur plein écran et boutons de menu. Le texte reste lisible à toutes les positions. Les menus déroulants eux-mêmes sont dessinés par Windows.",
             row, GlassPreview());
+        yield return WallpaperCard();
+    }
+
+    // MARK: Fond d'écran animé
+
+    static Control WallpaperCard()
+    {
+        var styles = new[] { WallpaperStyle.Artwork, WallpaperStyle.Gradient, WallpaperStyle.Turntable };
+        var tiles = new Live(() =>
+        {
+            var d = M.Settings.Data;
+            var g = new UniformGrid { Columns = 3 };
+            foreach (var style in styles)
+            {
+                var selected = d.WallpaperStyle == style;
+                var scene = WallpaperView.Scene(style, d.WallpaperShowsTrack, M.Player.Current, new Size(1920, 1080));
+                // Aperçu : la vraie scène en 1920 × 1080, réduite (figée, sauf celle choisie).
+                foreach (var v in scene.GetSelfAndVisualDescendants())
+                {
+                    if (v is AnimatedControl a) a.IsAnimating = selected && !Shell.ReduceMotion;
+                    if (v is KenBurnsArtwork k) { k.IsAnimating = selected && !Shell.ReduceMotion; k.IsPlaying = true; }
+                }
+                var preview = new Border
+                {
+                    Height = 96, CornerRadius = new CornerRadius(12), ClipToBounds = true, BorderThickness = new Thickness(selected ? 3 : 1),
+                    Margin = new Thickness(0, 0, 0, 6), Background = Brushes.Black,
+                    Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = new Border { Width = 1920, Height = 1080, Child = scene } },
+                };
+                if (selected) preview.BorderBrush = K.Accent; else preview.Res(Border.BorderBrushProperty, "BM.Stroke");
+                var st = style;
+                var b = K.Button(K.Col(0, preview, K.Text(Labels.Of(style), 12, selected ? FontWeight.SemiBold : FontWeight.Normal).With(t => t.HorizontalAlignment = HorizontalAlignment.Center)),
+                    () => M.Settings.Update(x => x.WallpaperStyle = st), "card");
+                b.Margin = new Thickness(6, 0);
+                g.Children.Add(b);
+            }
+            g.IsEnabled = d.DesktopWallpaper;
+            g.Opacity = d.DesktopWallpaper ? 1 : 0.5;
+            return g;
+        }, (M.Settings, [nameof(M.Settings.Data)]), (M, [nameof(AppModel.Palette)]), (M.Player, [nameof(M.Player.Index), nameof(M.Player.Queue)]),
+           (NowPlayingWatch.Instance, [nameof(NowPlayingWatch.Revision)]));
+
+        var supported = DesktopWallpaper.IsSupported;
+        return S.Card("Fond d'écran animé",
+            "Quand BetterMusique est ouvert (même réduit dans la zone de notification), la musique en cours devient le fond du bureau, derrière les icônes. " +
+            "L'animation s'arrête en pause et quand une fenêtre occupe tout l'écran. En quittant BetterMusique, ou si rien n'est chargé, votre fond d'écran Windows revient tel quel : il n'est jamais modifié.",
+            S.Toggle("Mettre la musique en fond d'écran", supported ? "Désactivé par défaut." : "Disponible sous Windows uniquement.",
+                d => d.DesktopWallpaper, (d, v) => d.DesktopWallpaper = v, _ => supported),
+            tiles,
+            S.Toggle("Afficher le titre et l'artiste", null, d => d.WallpaperShowsTrack, (d, v) => d.WallpaperShowsTrack = v, d => d.DesktopWallpaper && supported));
     }
 
     static Control GlassPreview()
