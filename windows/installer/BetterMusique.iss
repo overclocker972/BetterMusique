@@ -1,7 +1,7 @@
 ; Installateur Windows de BetterMusique (Inno Setup 6).
 ; Installation pour l'utilisateur courant, sans droits administrateur. Les données (playlists, réglages)
 ; restent dans %APPDATA%\BetterMusique et ne sont jamais supprimées par la désinstallation.
-; Compilation : iscc /DAppVersion=1.4.0 /DSourceDir=<dossier publié> /DOutputDir=<sortie> BetterMusique.iss
+; Compilation : iscc /DAppVersion=1.4.1 /DSourceDir=<dossier publié> /DOutputDir=<sortie> BetterMusique.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"

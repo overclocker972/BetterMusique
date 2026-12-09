@@ -4,6 +4,16 @@ All notable changes to BetterMusique are listed here. / Toutes les évolutions n
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-09
+
+### Fixed / Corrigé (Windows)
+- 🔊 **Sound of the Windows 1.4.0 build**: LibVLC delivers 16-bit samples even when asked for floating point; 1.4.0 read them as floats (wrong sound and possible crash). The format is now requested and converted explicitly, and the self-test checks the decoded sound level. / **Son de la version Windows 1.4.0** : LibVLC livre des échantillons 16 bits même quand on lui demande du flottant ; la 1.4.0 les lisait comme des flottants (son faux, plantage possible). Le format est maintenant demandé et converti explicitement, et l'autotest vérifie le niveau du son décodé.
+- 🎚️ **Equalizer no longer lowers the volume**: in LibVLC the neutral preamp is +12 dB; with BetterMusique's 0 dB the music was 12 dB quieter as soon as the equalizer was on (since 1.3.0). / **L'égaliseur ne baisse plus le volume** : dans LibVLC, le préampli neutre est à +12 dB ; avec le 0 dB de BetterMusique, la musique était 12 dB moins forte dès que l'égaliseur était activé (depuis la 1.3.0).
+- 🛡️ The audio engine can no longer touch a released LibVLC player after closing, and background errors are logged instead of closing the app. / Le moteur audio ne peut plus toucher un lecteur LibVLC libéré après sa fermeture, et les erreurs de fond sont notées au lieu de fermer l'app.
+
+### Mac
+- No functional change; version number aligned with Windows. / Pas de changement fonctionnel ; numéro de version aligné sur Windows.
+
 ## [1.4.0] — 2026-12-09
 
 ### Added / Ajouté (Windows)

@@ -69,13 +69,17 @@ static class SelfTest
             engine.SetEqualizer(true, [3, 2, 0, -1, 0, 1, 2, 3, 2, 1], 0);
             engine.Start(new AudioRequest(1, files[0], 0, "", 0), 0, true);
             var end = DateTime.UtcNow.AddSeconds(8);
-            double pos = 0;
+            double pos = 0, level = 0;
             while (DateTime.UtcNow < end && !failed)
             {
                 Thread.Sleep(200);
                 pos = engine.Position()?.Seconds ?? 0;
+                level = Math.Max(level, engine.CurrentLevel());
                 if (pos > 1.0 && duration != null) break;
             }
+            lines.Add($"      niveau du son décodé : {level:0.000}");
+            // Son bien interprété : un niveau normal. Un mauvais format donne ~0 (ou n'importe quoi).
+            if (level < 0.05 || level > 1.0) return $"son décodé incohérent (niveau {level:0.000})";
             engine.Stop();
             lines.Add("      sortie audio : " + engine.OutputKind);
             if (failed) return "fichier refusé par le moteur";

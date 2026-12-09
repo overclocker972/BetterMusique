@@ -49,7 +49,19 @@ public sealed class PcmStream
     /// <summary>Durée déjà envoyée à la carte son depuis le départ ou le dernier saut (secondes).</summary>
     public double PlayedSeconds { get { lock (gate) return (double)playedFrames / Rate; } }
 
-    /// <summary>Le décodeur envoie des échantillons (entrelacés gauche/droite).</summary>
+    /// <summary>
+    /// Le décodeur envoie des échantillons entiers 16 bits (entrelacés gauche/droite) : c'est le seul format
+    /// que LibVLC 3 livre réellement à une application (il ignore la demande « flottant »).
+    /// </summary>
+    public void WriteS16(ReadOnlySpan<short> samples)
+    {
+        if (samples.Length == 0) return;
+        var converted = new float[samples.Length];
+        for (var i = 0; i < samples.Length; i++) converted[i] = samples[i] / 32768f;
+        Write(converted);
+    }
+
+    /// <summary>Échantillons flottants (entrelacés gauche/droite).</summary>
     public void Write(ReadOnlySpan<float> samples)
     {
         if (samples.Length == 0) return;

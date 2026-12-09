@@ -22,7 +22,7 @@ public static class AppInfo
     {
         get
         {
-            var v = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "1.4.0";
+            var v = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "1.4.1";
             return v.Split('+')[0];
         }
     }

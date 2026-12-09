@@ -323,7 +323,7 @@ cd BetterMusique\windows
 
 dotnet test tests\BetterMusique.Tests          # unit tests (temporary folders, no network)
 dotnet run --project src\BetterMusique          # run the app
-.\scripts\package.ps1 -Version 1.4.0            # installer + portable .zip in windows\artifacts
+.\scripts\package.ps1 -Version 1.4.1            # installer + portable .zip in windows\artifacts
 ```
 
 The same variables isolate the app from your own data: `BM_MUSIC_DIR`, `BM_SUPPORT_DIR` (normally `%APPDATA%\BetterMusique`), `BM_MUTE=1`. A fictional demo library: `dotnet run --project tools\BetterMusique.DemoLibrary -- C:\Temp\bm-demo`.

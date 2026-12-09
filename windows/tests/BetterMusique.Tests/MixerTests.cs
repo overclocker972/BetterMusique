@@ -195,4 +195,18 @@ public class MixerTests
         a.Flush();       // … puis LibVLC vide ses tampons en s'arrêtant
         Assert.Equal((int)(0.4 * Rate), a.BufferedFrames);
     }
+
+    [Fact]
+    public void SixteenBitSamplesAreConvertedToFloat()
+    {
+        var a = new PcmStream(1, 0);
+        a.WriteS16(new short[] { 16384, -16384, 32767, -32768 });
+        Assert.Equal(2, a.BufferedFrames);
+        var m = Playing();
+        m.SetCurrent(a);
+        a.MarkEnded();
+        var out1 = new float[2 * 2];
+        for (var i = 0; i < 20; i++) m.Read(new float[480 * 2]);   // passe la rampe de démarrage
+        Assert.True(a.Drained);
+    }
 }

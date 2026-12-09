@@ -35,7 +35,7 @@ public static class VlcRuntime
                 // « amem,none » : le son passe toujours par le mixeur de BetterMusique. LibVLC n'ouvre jamais la sortie
                 // son de Windows (volume partagé entre lecteurs, plantages possibles sans carte son), clips compris.
                 instance = new LibVLC("--quiet", "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--file-caching=300", "--aout=amem,none");
-                var version = typeof(VlcRuntime).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.4.0";
+                var version = typeof(VlcRuntime).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.4.1";
                 instance.SetUserAgent("BetterMusique", "BetterMusique/" + version);
                 instance.SetAppId("BetterMusique", version, "");
             }
@@ -135,8 +135,9 @@ public sealed class VlcEngine : IAudioEngine
             try
             {
                 if (slot.Stream is not { } s || count == 0 || samples == IntPtr.Zero) return;
+                // count = nombre d'images (échantillons par canal) ; S16N stéréo = 2 × 2 octets par image.
                 var n = checked((int)count * PcmStream.Channels);
-                unsafe { s.Write(new ReadOnlySpan<float>((void*)samples, n)); }
+                unsafe { s.WriteS16(new ReadOnlySpan<short>((void*)samples, n)); }
             }
             catch (Exception e) { Log.Write("moteur audio (son reçu) : " + e.Message); }
         };
@@ -144,7 +145,8 @@ public sealed class VlcEngine : IAudioEngine
         slot.ResumeCb = (_, _) => { };
         slot.FlushCb = (_, _) => slot.Stream?.Flush();
         slot.DrainCb = _ => slot.Stream?.MarkEnded();
-        slot.Player.SetAudioFormat("FL32", PcmStream.Rate, PcmStream.Channels);
+        // S16N : format natif d'amem dans LibVLC 3 (vérifié : « FL32 » est ignoré et on recevrait quand même du 16 bits).
+        slot.Player.SetAudioFormat("S16N", PcmStream.Rate, PcmStream.Channels);
         slot.Player.SetAudioCallbacks(slot.PlayCb, slot.PauseCb, slot.ResumeCb, slot.FlushCb, slot.DrainCb);
         slot.Player.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => Safe(() => OnEnded(slot)));
         slot.Player.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => Safe(() => OnError(slot)));
@@ -421,6 +423,12 @@ public sealed class VlcEngine : IAudioEngine
         return result;
     }
 
+    /// <summary>
+    /// Dans LibVLC, le son ressort au même niveau avec un préampli de +12 dB (ses préréglages l'utilisent tous) ;
+    /// à 0 dB il est 12 dB plus faible (vérifié). Notre 0 dB (comme sur Mac) correspond donc à +12 dB chez LibVLC.
+    /// </summary>
+    public const double VlcUnityPreamp = 12;
+
     /// <summary>Préampli effectif : on retire une partie de la plus forte bande positive (limiteur, pas de saturation).</summary>
     public static double Headroom(double[] bands, double preamp) => Math.Clamp(preamp - Math.Max(0, bands.Max()) * 0.75, -20, 20);
 
@@ -436,7 +444,7 @@ public sealed class VlcEngine : IAudioEngine
                 var eq = new Equalizer();
                 var mapped = MapBands(bands);
                 for (uint i = 0; i < eq.BandCount && i < mapped.Length; i++) eq.SetAmp((float)Math.Clamp(mapped[i], -20, 20), i);
-                eq.SetPreamp((float)Headroom(bands, preamp));
+                eq.SetPreamp((float)Math.Clamp(Headroom(bands, preamp) + VlcUnityPreamp, -20, 20));
                 equalizer = eq;
             }
             foreach (var s in slots) ApplyEqualizer(s);
