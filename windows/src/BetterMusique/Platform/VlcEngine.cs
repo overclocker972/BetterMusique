@@ -32,7 +32,9 @@ public static class VlcRuntime
                     global::LibVLCSharp.Shared.Core.Initialize(macLib);
                 }
                 else global::LibVLCSharp.Shared.Core.Initialize();
-                instance = new LibVLC("--quiet", "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--file-caching=300");
+                // « amem,none » : le son passe toujours par le mixeur de BetterMusique. LibVLC n'ouvre jamais la sortie
+                // son de Windows (volume partagé entre lecteurs, plantages possibles sans carte son), clips compris.
+                instance = new LibVLC("--quiet", "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--file-caching=300", "--aout=amem,none");
                 var version = typeof(VlcRuntime).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.4.0";
                 instance.SetUserAgent("BetterMusique", "BetterMusique/" + version);
                 instance.SetAppId("BetterMusique", version, "");

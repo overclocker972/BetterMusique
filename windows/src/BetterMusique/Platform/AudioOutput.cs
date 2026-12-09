@@ -191,7 +191,13 @@ public sealed class AudioOutput : IDisposable
             device = enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
             const int latencyMs = 60;
             player = new NAudio.Wave.WasapiOut(device, NAudio.CoreAudioApi.AudioClientShareMode.Shared, true, latencyMs);
-            player.Init(new Provider(mixer));
+            try { player.Init(new Provider(mixer)); }
+            catch
+            {
+                try { player.Dispose(); } catch { }
+                try { device.Dispose(); } catch { }
+                throw;
+            }
             player.PlaybackStopped += (_, e) =>
             {
                 if (e.Exception != null)
@@ -241,7 +247,14 @@ public sealed class AudioOutput : IDisposable
         public WaveOutOutput(Mixer mixer, Action lost)
         {
             player = new NAudio.Wave.WaveOutEvent { DesiredLatency = 120, NumberOfBuffers = 3 };
-            player.Init(new WasapiOutput.Provider(mixer));
+            try { player.Init(new WasapiOutput.Provider(mixer)); }
+            catch
+            {
+                // Libéré tout de suite (et pas par le ramasse-miettes, plus tard, sur un autre fil).
+                try { player.Dispose(); } catch { }
+                GC.SuppressFinalize(player);
+                throw;
+            }
             player.PlaybackStopped += (_, e) => { if (e.Exception != null) { Log.Write("audio : WinMM interrompu : " + e.Exception.Message); lost(); } };
             player.Play();
             Latency = 0.12;
