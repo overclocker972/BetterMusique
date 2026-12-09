@@ -127,6 +127,12 @@ public sealed class VlcEngine : IAudioEngine
     /// <summary>Sortie utilisée (autotest).</summary>
     public string OutputKind => output.Kind;
 
+    /// <summary>Copie de ce qui part vers la carte son (test d'écoute).</summary>
+    public Mixer.TapHandler? Tap { set => mixer.Tap = value; }
+
+    /// <summary>Retard actuel retiré de la position (secondes), mesuré si la carte son le permet.</summary>
+    public double CurrentLatency => mixer.MeasuredLatency is { } m ? m() : mixer.OutputLatency;
+
     Slot MakeSlot()
     {
         var slot = new Slot(new MediaPlayer(vlc) { EnableHardwareDecoding = false });

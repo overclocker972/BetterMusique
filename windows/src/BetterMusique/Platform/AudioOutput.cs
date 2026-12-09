@@ -113,6 +113,7 @@ public sealed class AudioOutput : IDisposable
         o ??= new ClockOutput(mixer);
         Log.Write("audio : sortie " + o.Kind);
         mixer.OutputLatency = o.Latency;
+        mixer.MeasuredLatency = o.MeasuredLatency;
         output = o;
     }
 
@@ -136,6 +137,8 @@ public sealed class AudioOutput : IDisposable
     interface IOutput : IDisposable
     {
         double Latency { get; }
+        /// <summary>Retard réel mesuré en continu, si la carte son sait le dire.</summary>
+        Func<double>? MeasuredLatency => null;
         string Kind { get; }
     }
 
@@ -191,7 +194,8 @@ public sealed class AudioOutput : IDisposable
             device = enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
             const int latencyMs = 60;
             player = new NAudio.Wave.WasapiOut(device, NAudio.CoreAudioApi.AudioClientShareMode.Shared, true, latencyMs);
-            try { player.Init(new Provider(mixer)); }
+            var provider = new Provider(mixer);
+            try { player.Init(provider); }
             catch
             {
                 try { player.Dispose(); } catch { }
@@ -208,7 +212,25 @@ public sealed class AudioOutput : IDisposable
             };
             player.Play();
             Latency = latencyMs / 1000.0;
+            // Retard réel : son déjà confié à Windows mais pas encore joué (« padding » du tampon, relevé à chaque
+            // remplissage) + retard propre de la chaîne (StreamLatency). La valeur fixe ne servait que d'estimation :
+            // mesurée sur une vraie machine, l'annonce était ~85 ms en avance sur le son (paroles trop tôt).
+            try
+            {
+                if (typeof(NAudio.Wave.WasapiOut).GetField("audioClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                        ?.GetValue(player) is NAudio.CoreAudioApi.AudioClient client)
+                {
+                    provider.Client = client;
+                    streamLatency = client.StreamLatency / 1e7;
+                    Log.Write($"audio : retard de la chaîne {streamLatency * 1000:0} ms, tampon {client.BufferSize * 1000.0 / Mixer.Rate:0} ms");
+                }
+            }
+            catch (Exception e) { Log.Write("audio : retard non mesurable (" + e.Message + ")"); }
+            if (provider.Client != null) MeasuredLatency = () => provider.Queued() + streamLatency;
         }
+
+        double streamLatency;
+        public Func<double>? MeasuredLatency { get; }
 
         string SafeName()
         {
@@ -226,8 +248,33 @@ public sealed class AudioOutput : IDisposable
         {
             public NAudio.Wave.WaveFormat WaveFormat { get; } = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(Mixer.Rate, Mixer.Channels);
 
+            /// <summary>Client WASAPI (pour lire le remplissage du tampon), si accessible.</summary>
+            public NAudio.CoreAudioApi.AudioClient? Client;
+            long stampTicks;
+            long queuedFrames;
+
+            /// <summary>Son mixé pas encore joué, maintenant (secondes) : en attente au dernier remplissage, moins le temps écoulé.</summary>
+            public double Queued()
+            {
+                var ticks = Interlocked.Read(ref stampTicks);
+                if (ticks == 0) return 0;
+                var elapsed = (System.Diagnostics.Stopwatch.GetTimestamp() - ticks) / (double)System.Diagnostics.Stopwatch.Frequency;
+                return Math.Max(0, Interlocked.Read(ref queuedFrames) / (double)Mixer.Rate - elapsed);
+            }
+
             public int Read(byte[] buffer, int offset, int count)
             {
+                if (Client is { } c)
+                {
+                    // Appelé juste avant d'ajouter ces images derrière celles qui attendent déjà dans le tampon.
+                    try
+                    {
+                        var padding = c.CurrentPadding;
+                        Interlocked.Exchange(ref queuedFrames, padding + count / (4 * Mixer.Channels));
+                        Interlocked.Exchange(ref stampTicks, System.Diagnostics.Stopwatch.GetTimestamp());
+                    }
+                    catch { Client = null; }
+                }
                 var usable = count - count % (4 * Mixer.Channels);
                 try { mixer.Read(MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, usable))); }
                 catch (Exception e) { Log.Write("audio : " + e.Message); Array.Clear(buffer, offset, usable); }

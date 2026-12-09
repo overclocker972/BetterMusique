@@ -541,13 +541,14 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
         if (restored) return;
         restored = true;
         var s = Json.TryRead<PlaybackSnapshot>(stateUrl);
-        if (s == null) return;
+        if (s == null) { Log.Write("reprise : pas de lecture précédente"); return; }
         Volume = s.Volume;
         RepeatMode = s.RepeatMode;
         Shuffle = s.Shuffle;
         var q = s.Queue.Select(p => lookup.TryGetValue(p, out var t) ? t : null).OfType<Track>().ToList();
         if (!restoreQueue) return;
         originalQueue = s.Original.Select(p => lookup.TryGetValue(p, out var t) ? t : null).OfType<Track>().ToList();
+        Log.Write($"reprise : {q.Count} morceau(x) retrouvé(s) sur {s.Queue.Count}");
         if (q.Count == 0) return;
         var start = 0;
         if (s.Index is { } i && i >= 0 && i < s.Queue.Count)

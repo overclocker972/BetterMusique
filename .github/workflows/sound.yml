@@ -55,6 +55,7 @@ jobs:
       - name: Record and analyse real playback
         run: |
           $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support-sound"
+          $env:BM_LOG = "$env:RUNNER_TEMP\out\journal-audiotest.txt"
           $report = "$env:RUNNER_TEMP\out\audiotest.txt"
           $p = Start-Process -FilePath "$env:RUNNER_TEMP\app\BetterMusique.exe" -ArgumentList '--audiotest', "`"$env:RUNNER_TEMP\out\audio`"", "`"$report`"" -Wait -PassThru
           Get-Content $report
@@ -69,12 +70,15 @@ jobs:
           '{ "desktopWallpaper": true }' | Set-Content -Encoding utf8 "$support\settings.json"
           $env:BM_SUPPORT_DIR = $support
           $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
+          $env:BM_LOG = "$env:RUNNER_TEMP\out\journal-app.txt"
           # Premier lancement : la bibliothèque est construite (la file d'attente n'est reprise qu'aux lancements suivants).
           $first = Start-Process -FilePath "$env:RUNNER_TEMP\app\BetterMusique.exe" -PassThru
           Start-Sleep -Seconds 12
           Stop-Process -Id $first.Id -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
-          $songs = @(Get-ChildItem "$env:RUNNER_TEMP\demo" -Recurse -Filter '*.wav' | Sort-Object FullName | Select-Object -ExpandProperty FullName)
+          # Chemins comme l'app les garde : relatifs au dossier de musique, avec des « / ».
+          $demo = (Resolve-Path "$env:RUNNER_TEMP\demo").Path
+          $songs = @(Get-ChildItem $demo -Recurse -Filter '*.wav' | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($demo.Length + 1).Replace('\', '/') })
           @{ queue = $songs; original = $songs; index = 0; position = 3.0; shuffle = $false; repeatMode = 0; volume = 0.8 } |
             ConvertTo-Json | Set-Content -Encoding utf8 "$support\playback.json"
           Get-ChildItem $support | Format-Table Name, Length | Out-String | Write-Host

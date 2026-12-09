@@ -211,6 +211,13 @@ public sealed class Mixer
     /// <summary>Retard de la carte son (secondes) : retiré de la position pour coller à ce qu'on entend.</summary>
     public double OutputLatency { get; set; }
 
+    /// <summary>Retard mesuré en direct par la carte son (son déjà mixé pas encore entendu) ; remplace la valeur fixe.</summary>
+    public Func<double>? MeasuredLatency { get; set; }
+
+    /// <summary>Copie de tout ce que le mixeur envoie à la carte son (test d'écoute uniquement).</summary>
+    public delegate void TapHandler(ReadOnlySpan<float> samples);
+    public TapHandler? Tap { get; set; }
+
     static readonly float VolumeStep = 1f / (0.04f * Rate);
     static readonly float PauseStep = 1f / (0.025f * Rate);
     static readonly float GainStep = 1f / (0.15f * Rate);
@@ -310,7 +317,12 @@ public sealed class Mixer
         bool playing;
         lock (gate) playing = stream == current && !paused;
         // Le retard de la carte son ne compte que pour le son effectivement parti (jamais avant le point de départ).
-        return playing ? p - Math.Min(OutputLatency, stream.PlayedSeconds) : p;
+        var latency = OutputLatency;
+        if (MeasuredLatency is { } measure)
+        {
+            try { latency = measure(); } catch { }
+        }
+        return playing ? p - Math.Min(Math.Max(0, latency), stream.PlayedSeconds) : p;
     }
 
     // MARK: Rendu (fil de la carte son)
@@ -442,6 +454,7 @@ public sealed class Mixer
             level = rms > level ? level + (rms - level) * 0.5 : level + (rms - level) * 0.15;
         }
         RaisePending();
+        Tap?.Invoke(output);
         return output.Length;
     }
 

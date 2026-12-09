@@ -165,6 +165,21 @@ public static class SoundCheck
         return r;
     }
 
+    /// <summary>
+    /// Clics seuls, sur le son tel que BetterMusique l'envoie à Windows (avant la carte son) : permet de savoir si un
+    /// défaut de l'enregistrement vient de l'app ou de la chaîne de Windows / de la carte son virtuelle.
+    /// </summary>
+    public static (bool Analyzed, List<(double Time, double Ratio)> Clicks) ClicksBeforeWindows(float[] mono, int rate)
+    {
+        var a = new Analyzer(mono, rate);
+        var onsetA = a.Onset(0, 0, 3);
+        if (double.IsNaN(onsetA)) return (false, []);
+        var level = a.Median(0, onsetA + 1.5, onsetA + 4.5);
+        var onsetC = a.Onset(2, onsetA + 10, onsetA + 25);
+        var exclude = double.IsNaN(onsetC) ? new List<(double, double)>() : [(onsetC - 0.03, onsetC + 0.03)];
+        return (true, a.Clicks(onsetA - 0.1, mono.Length / (double)rate, level, Frequency(3, Segments - 1), exclude));
+    }
+
     /// <summary>Position annoncée pour le morceau <paramref name="track"/> à l'instant <paramref name="time"/> (interpolée).</summary>
     static double? Interpolate(IReadOnlyList<PositionSample> log, int track, double time)
     {

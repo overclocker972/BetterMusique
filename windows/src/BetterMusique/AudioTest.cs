@@ -119,6 +119,12 @@ static class AudioTest
         void Mark(string name) { lock (markers) markers.Add((name, clock.Elapsed.TotalSeconds)); }
 
         using var engine = VlcEngine.Create();
+        var sent = new List<float>(Mixer.Rate * 40);
+        engine.Tap = samples =>
+        {
+            lock (sent) for (var i = 0; i < samples.Length; i += 2) sent.Add(samples[i]);
+        };
+        var latencies = new List<double>();
         engine.Event += e =>
         {
             if (e is AudioEvent.Started s) lock (started) if (started.Add(s.Id)) Mark("début " + "ABCD"[(int)s.Id - 1]);
@@ -129,7 +135,11 @@ static class AudioTest
         {
             while (Volatile.Read(ref logging))
             {
-                if (engine.Position() is { } p) lock (positions) positions.Add((clock.Elapsed.TotalSeconds, p.Id, p.Seconds));
+                if (engine.Position() is { } p)
+                {
+                    lock (positions) positions.Add((clock.Elapsed.TotalSeconds, p.Id, p.Seconds));
+                    lock (latencies) latencies.Add(engine.CurrentLatency);
+                }
                 Thread.Sleep(10);
             }
         }) { IsBackground = true };
@@ -208,8 +218,25 @@ static class AudioTest
         lines.Add("repères : " + string.Join(", ", marks.Select(m => $"{m.Name} {m.Time:0.000} s")));
         File.WriteAllLines(Path.Combine(workDir, "positions.txt"), log.Select(p => FormattableString.Invariant($"{p.Time:0.000}\t{"ABCD"[p.Track]}\t{p.Seconds:0.000}")));
 
+        lock (latencies)
+            if (latencies.Count > 0)
+            {
+                var sorted = latencies.OrderBy(v => v).ToList();
+                lines.Add($"retard retiré de la position : {sorted[sorted.Count / 2] * 1000:0} ms (de {sorted[0] * 1000:0} à {sorted[^1] * 1000:0} ms)");
+            }
+
         var result = SoundCheck.Analyze(samples, format.SampleRate, marks, log);
         lines.AddRange(result.Lines);
+
+        // Le même contrôle des clics sur le son tel que BetterMusique l'a confié à Windows.
+        float[] mixed;
+        lock (sent) mixed = sent.ToArray();
+        var (analyzed, clicks) = SoundCheck.ClicksBeforeWindows(mixed, Mixer.Rate);
+        lines.Add(!analyzed ? "      son envoyé par BetterMusique : non analysable"
+            : clicks.Count == 0 ? "      son envoyé par BetterMusique à Windows : aucun clic (un clic de l'enregistrement viendrait de la carte son ou de Windows)"
+            : "      son envoyé par BetterMusique à Windows : " + string.Join(", ", clicks.Take(6).Select(c => $"clic ×{c.Ratio:0} à {c.Time:0.000} s du début du son")));
+        using (var wav = new NAudio.Wave.WaveFileWriter(Path.Combine(workDir, "sent-by-app.wav"), NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(Mixer.Rate, 1)))
+            wav.WriteSamples(mixed, 0, mixed.Length);
         return result.Ok;
     }
 #endif

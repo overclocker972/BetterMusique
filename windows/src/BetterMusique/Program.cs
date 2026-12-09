@@ -13,6 +13,12 @@ static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // BM_LOG=<fichier> : journal de diagnostic (tests sur machine Windows, aide au dépannage).
+        if (Environment.GetEnvironmentVariable("BM_LOG") is { Length: > 0 } logFile)
+        {
+            var logGate = new object();
+            Core.Util.Log.Sink = m => { lock (logGate) File.AppendAllText(logFile, $"{DateTime.Now:HH:mm:ss.fff} {m}{Environment.NewLine}"); };
+        }
         var t = Array.IndexOf(args, "--selftest");
         if (t >= 0 && t + 2 < args.Length) return SelfTest.Run(args[t + 1], args[t + 2]);
         // « --audiotest <dossier> <rapport> » : enregistre et analyse le son réellement joué (machine avec carte son).
