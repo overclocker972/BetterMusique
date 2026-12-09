@@ -117,7 +117,7 @@ public sealed class VlcEngine : IAudioEngine
         slots = [MakeSlot(), MakeSlot()];
         mixer.Event += OnMixer;
         mixer.SetVolume(0.8f);
-        timer = new Timer(_ => Tick(), null, 30, 30);
+        timer = new Timer(_ => Safe(Tick), null, 30, 30);
     }
 
     /// <summary>Sortie utilisée (autotest).</summary>
@@ -128,9 +128,13 @@ public sealed class VlcEngine : IAudioEngine
         var slot = new Slot(new MediaPlayer(vlc) { EnableHardwareDecoding = false });
         slot.PlayCb = (_, samples, count, _) =>
         {
-            if (slot.Stream is not { } s || count == 0 || samples == IntPtr.Zero) return;
-            var n = checked((int)count * PcmStream.Channels);
-            unsafe { s.Write(new ReadOnlySpan<float>((void*)samples, n)); }
+            try
+            {
+                if (slot.Stream is not { } s || count == 0 || samples == IntPtr.Zero) return;
+                var n = checked((int)count * PcmStream.Channels);
+                unsafe { s.Write(new ReadOnlySpan<float>((void*)samples, n)); }
+            }
+            catch (Exception e) { Log.Write("moteur audio (son reçu) : " + e.Message); }
         };
         slot.PauseCb = (_, _) => { };
         slot.ResumeCb = (_, _) => { };
@@ -138,8 +142,8 @@ public sealed class VlcEngine : IAudioEngine
         slot.DrainCb = _ => slot.Stream?.MarkEnded();
         slot.Player.SetAudioFormat("FL32", PcmStream.Rate, PcmStream.Channels);
         slot.Player.SetAudioCallbacks(slot.PlayCb, slot.PauseCb, slot.ResumeCb, slot.FlushCb, slot.DrainCb);
-        slot.Player.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => OnEnded(slot));
-        slot.Player.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => OnError(slot));
+        slot.Player.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => Safe(() => OnEnded(slot)));
+        slot.Player.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => Safe(() => OnError(slot)));
         slot.Player.LengthChanged += (_, e) =>
         {
             var id = slot.Request?.Id;
@@ -152,7 +156,14 @@ public sealed class VlcEngine : IAudioEngine
     Slot Cur => slots[current];
     Slot Other => slots[1 - current];
 
-    void Raise(AudioEvent e) => ThreadPool.QueueUserWorkItem(_ => Event?.Invoke(e));
+    void Raise(AudioEvent e) => ThreadPool.QueueUserWorkItem(_ => Safe(() => Event?.Invoke(e)));
+
+    /// <summary>Travail de fond du moteur : une erreur est notée dans le journal, jamais un plantage de l'app.</summary>
+    static void Safe(Action action)
+    {
+        try { action(); }
+        catch (Exception e) { Log.Write("moteur audio : " + e); }
+    }
 
     // MARK: Commandes
 
@@ -506,7 +517,7 @@ public sealed class VlcEngine : IAudioEngine
     }
 
     /// <summary>Événements du mixeur (fil de la carte son) : traités à part pour ne jamais la bloquer.</summary>
-    void OnMixer(MixerEvent e) => ThreadPool.QueueUserWorkItem(_ =>
+    void OnMixer(MixerEvent e) => ThreadPool.QueueUserWorkItem(_ => Safe(() =>
     {
         AudioEvent? ev = null;
         lock (gate)
@@ -550,7 +561,7 @@ public sealed class VlcEngine : IAudioEngine
             }
         }
         if (ev != null) Event?.Invoke(ev);
-    });
+    }));
 
     void OnEnded(Slot slot)
     {

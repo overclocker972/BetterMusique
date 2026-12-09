@@ -15,6 +15,13 @@ static class SelfTest
     {
         var lines = new List<string>();
         var ok = true;
+        Core.Util.Log.Sink = m => { lock (lines) lines.Add("      journal : " + m); };
+        // Rapport écrit au fil de l'eau, et plantage éventuel noté dedans (sinon on ne saurait pas où ça casse).
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            lock (lines) lines.Add("PLANTAGE : " + e.ExceptionObject);
+            WriteReport();
+        };
         void Check(string name, Func<string?> test)
         {
             try
@@ -28,6 +35,7 @@ static class SelfTest
                 lines.Add("ÉCHEC " + name + " : " + e.GetType().Name + " " + e.Message);
                 ok = false;
             }
+            WriteReport();
         }
 
         var files = Directory.Exists(musicDir)
@@ -35,6 +43,17 @@ static class SelfTest
             : [];
         Check("bibliothèque de démo", () => files.Count > 0 ? null : "aucun fichier audio dans " + musicDir);
         Check("LibVLC embarqué", () => VlcRuntime.TryGet() != null ? null : "LibVLC introuvable (" + VlcRuntime.LastError + ")");
+        Check("sortie audio", () =>
+        {
+            using var engine = VlcEngine.Create();
+            engine.Start(new AudioRequest(1, files.FirstOrDefault() ?? "", 0, "", 0), 0, false);
+            engine.SetVolume(0);
+            engine.Play();
+            Thread.Sleep(600);
+            lines.Add("      " + engine.OutputKind);
+            engine.Stop();
+            return null;
+        });
         Check("lecture réelle (volume 0)", () =>
         {
             if (files.Count == 0) return "pas de fichier";
@@ -105,6 +124,7 @@ static class SelfTest
 
         lines.Add(ok ? "RÉSULTAT : OK" : "RÉSULTAT : ÉCHEC");
         WriteReport();
+        foreach (var l in lines) Console.WriteLine(l);
         return ok ? 0 : 1;
 
         void WriteReport()
@@ -112,10 +132,9 @@ static class SelfTest
             try
             {
                 if (Path.GetDirectoryName(Path.GetFullPath(reportPath)) is { } d) Directory.CreateDirectory(d);
-                File.WriteAllLines(reportPath, lines);
+                lock (lines) File.WriteAllLines(reportPath, lines);
             }
             catch { }
-            foreach (var l in lines) Console.WriteLine(l);
         }
     }
 

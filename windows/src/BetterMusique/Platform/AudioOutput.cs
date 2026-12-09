@@ -17,6 +17,9 @@ public sealed class AudioOutput : IDisposable
     IOutput? output;
     bool running;
     bool disposed;
+    /// <summary>Pertes de la sortie WASAPI récentes : au-delà de 3 en 20 s, on passe au secours (pas de boucle sans fin).</summary>
+    readonly Queue<DateTime> losses = new();
+    DateTime avoidWasapiUntil;
 #if WINDOWS
     DeviceWatcher? watcher;
 #endif
@@ -69,15 +72,36 @@ public sealed class AudioOutput : IDisposable
         }
     }
 
+    /// <summary>La sortie s'est arrêtée toute seule (périphérique débranché, erreur) : on la rouvre.</summary>
+    void Lost()
+    {
+        lock (gate)
+        {
+            var now = DateTime.UtcNow;
+            losses.Enqueue(now);
+            while (losses.Count > 0 && now - losses.Peek() > TimeSpan.FromSeconds(20)) losses.Dequeue();
+            if (losses.Count >= 3)
+            {
+                avoidWasapiUntil = now.AddMinutes(1);
+                losses.Clear();
+                Log.Write("audio : WASAPI s'arrête sans cesse, secours pendant 1 min");
+            }
+        }
+        try { Restart(); } catch (Exception e) { Log.Write("audio : " + e.Message); }
+    }
+
     void Open()
     {
         IOutput? o = null;
 #if WINDOWS
         if (!Muted)
         {
-            Action lost = () => ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(400); Restart(); });
-            try { o = new WasapiOutput(mixer, lost); }
-            catch (Exception e) { Log.Write("audio : WASAPI indisponible (" + e.Message + "), essai avec WinMM"); }
+            Action lost = () => ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(400); Lost(); });
+            if (DateTime.UtcNow >= avoidWasapiUntil)
+            {
+                try { o = new WasapiOutput(mixer, lost); }
+                catch (Exception e) { Log.Write("audio : WASAPI indisponible (" + e.Message + "), essai avec WinMM"); }
+            }
             if (o == null)
             {
                 // Secours avec du vrai son : l'ancienne interface de Windows convertit elle-même le format.
@@ -87,6 +111,7 @@ public sealed class AudioOutput : IDisposable
         }
 #endif
         o ??= new ClockOutput(mixer);
+        Log.Write("audio : sortie " + o.Kind);
         mixer.OutputLatency = o.Latency;
         output = o;
     }
@@ -134,7 +159,8 @@ public sealed class AudioOutput : IDisposable
                     var due = (long)(clock.Elapsed.TotalSeconds * Mixer.Rate);
                     while (done + buffer.Length / Mixer.Channels <= due && !stop)
                     {
-                        mixer.Read(buffer);
+                        try { mixer.Read(buffer); }
+                        catch (Exception e) { Log.Write("audio : " + e.Message); }
                         done += buffer.Length / Mixer.Channels;
                     }
                     Thread.Sleep(5);
@@ -197,7 +223,8 @@ public sealed class AudioOutput : IDisposable
             public int Read(byte[] buffer, int offset, int count)
             {
                 var usable = count - count % (4 * Mixer.Channels);
-                mixer.Read(MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, usable)));
+                try { mixer.Read(MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, usable))); }
+                catch (Exception e) { Log.Write("audio : " + e.Message); Array.Clear(buffer, offset, usable); }
                 if (usable < count) Array.Clear(buffer, offset + usable, count - usable);
                 return count;
             }
@@ -246,7 +273,7 @@ public sealed class AudioOutput : IDisposable
             // Windows envoie souvent plusieurs notifications d'affilée.
             if ((DateTime.UtcNow - last).TotalMilliseconds < 200) return;
             last = DateTime.UtcNow;
-            changed();
+            try { changed(); } catch { }
         }
 
         public void OnDeviceStateChanged(string deviceId, NAudio.CoreAudioApi.DeviceState newState) { }

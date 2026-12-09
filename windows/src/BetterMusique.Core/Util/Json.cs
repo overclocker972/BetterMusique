@@ -145,5 +145,12 @@ public sealed class JsonWriter
 /// <summary>Journal minimal (sortie de débogage).</summary>
 public static class Log
 {
-    public static void Write(string message) => System.Diagnostics.Debug.WriteLine("BetterMusique: " + message);
+    /// <summary>Copie facultative des messages (autotest : ils vont dans le rapport).</summary>
+    public static Action<string>? Sink { get; set; }
+
+    public static void Write(string message)
+    {
+        System.Diagnostics.Debug.WriteLine("BetterMusique: " + message);
+        try { Sink?.Invoke(message); } catch { }
+    }
 }
