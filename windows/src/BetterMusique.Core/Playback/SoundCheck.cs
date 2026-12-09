@@ -85,8 +85,10 @@ public static class SoundCheck
             var median = sorted[sorted.Count / 2];
             var worst = errors.MaxBy(e => Math.Abs(e.Error - median));
             var spread = Math.Abs(worst.Error - median);
+            var perTrack = string.Join(", ", errors.GroupBy(e => e.Track).OrderBy(g => g.Key).Select(g =>
+                $"{"ABCD"[g.Key]} {string.Join(" ", g.Select(e => $"{e.Error * 1000:+0;-0}"))}"));
             var detail = $"{errors.Count} repères ; écart médian {median * 1000:+0;-0} ms (+ = la position annoncée est en avance sur le son), " +
-                         $"pire écart à la médiane {spread * 1000:0} ms (morceau {"ABCD"[worst.Track]}, à {worst.Time:0.00} s)";
+                         $"pire écart à la médiane {spread * 1000:0} ms (morceau {"ABCD"[worst.Track]}, à {worst.Time:0.00} s) ; en ms : {perTrack}";
             r.Check("position annoncée = son entendu (paroles)",
                 Math.Abs(median) > 0.08 ? $"décalage de {median * 1000:+0;-0} ms" : spread > 0.08 ? $"décalage variable ({spread * 1000:0} ms)" : null, detail);
         }

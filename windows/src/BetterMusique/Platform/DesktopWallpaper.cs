@@ -30,7 +30,12 @@ public sealed class DesktopWallpaper : IDisposable
 
     public DesktopWallpaper()
     {
-        M.Settings.PropertyChanged += (_, _) => Schedule();
+        M.Settings.PropertyChanged += (_, _) =>
+        {
+            // Réglage recoché : on retente.
+            if (!M.Settings.Data.DesktopWallpaper) { gaveUp = false; rebuilds.Clear(); }
+            Schedule();
+        };
         M.Player.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(M.Player.Index) or nameof(M.Player.Queue)) Schedule(); };
         // Toutes les 1,5 s : fenêtre plein écran au premier plan ? Explorateur redémarré ? Écrans changés ?
         watchdog = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => Watch());
@@ -44,7 +49,7 @@ public sealed class DesktopWallpaper : IDisposable
         Dispatcher.UIThread.Post(() => { updatePending = false; Update(); }, DispatcherPriority.Background);
     }
 
-    bool Wanted => IsSupported && !disposed && M.Settings.Data.DesktopWallpaper && M.Player.Current != null;
+    bool Wanted => IsSupported && !disposed && !gaveUp && M.Settings.Data.DesktopWallpaper && M.Player.Current != null;
 
     void Update()
     {
@@ -59,21 +64,33 @@ public sealed class DesktopWallpaper : IDisposable
         if (screens.Count == 0) return;
         foreach (var screen in screens)
         {
+            // Afficher d'abord (hors de l'écran), accrocher ensuite : Show() d'Avalonia remet le parent de la fenêtre à
+            // zéro, ce qui la décrochait aussitôt du bureau (vu sur Windows Server 2025 / 11 24H2 : recréée en boucle).
             var w = new WallpaperWindow(screen);
+            w.Show();
             if (!DesktopHost.Attach(w, screen.Bounds))
             {
+                Log.Write("fond d'écran animé : bureau sans structure connue (" + DesktopHost.Describe() + ")");
                 w.Close();
-                Close();
-                if (!failedOnce) M.ShowToast("Fond d'écran animé indisponible sur ce bureau Windows", ToastIcon.Info);
-                failedOnce = true;
+                GiveUp();
                 return;
             }
-            w.Show();
-            DesktopHost.Place(w, screen.Bounds);
             windows.Add(w);
         }
         watchdog.Start();
         Log.Write($"fond d'écran animé : {windows.Count} écran(s)");
+    }
+
+    /// <summary>Recréations récentes : au-delà de 3 en 30 s, le bureau ne nous garde pas (on arrête au lieu de boucler).</summary>
+    readonly Queue<DateTime> rebuilds = new();
+    bool gaveUp;
+
+    void GiveUp()
+    {
+        Close();
+        gaveUp = true;
+        if (!failedOnce) M.ShowToast("Fond d'écran animé indisponible sur ce bureau Windows", ToastIcon.Info);
+        failedOnce = true;
     }
 
     void Close()
@@ -92,8 +109,15 @@ public sealed class DesktopWallpaper : IDisposable
         if (windows.Count == 0) return;
         // Explorateur redémarré ou écrans branchés / débranchés : on recrée tout.
         var screens = (App.MainWin as TopLevel)?.Screens?.All.Select(s => s.Bounds).ToList() ?? [];
-        if (windows.Any(w => !DesktopHost.IsAttached(w)) || !screens.SequenceEqual(windows.Select(w => w.ScreenBounds)))
+        var detached = windows.FirstOrDefault(w => !DesktopHost.IsAttached(w));
+        var screensChanged = !screens.SequenceEqual(windows.Select(w => w.ScreenBounds));
+        if (detached != null || screensChanged)
         {
+            Log.Write("fond d'écran animé : à recréer (" + (detached != null ? "décroché : " + DesktopHost.Describe(detached) : "écrans changés") + ")");
+            var now = DateTime.UtcNow;
+            rebuilds.Enqueue(now);
+            while (rebuilds.Count > 0 && now - rebuilds.Peek() > TimeSpan.FromSeconds(30)) rebuilds.Dequeue();
+            if (rebuilds.Count > 3) { Log.Write("fond d'écran animé : abandon (le bureau ne garde pas la fenêtre)"); GiveUp(); return; }
             Close();
             Schedule();
             return;
@@ -128,7 +152,8 @@ public sealed class WallpaperWindow : Window
         Background = Brushes.Black;
         TransparencyLevelHint = [WindowTransparencyLevel.None];
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Position = screen.Bounds.Position;
+        // Montrée hors de l'écran le temps d'être accrochée au bureau (pas d'éclair noir).
+        Position = new PixelPoint(-32000, -32000);
         Width = screen.Bounds.Width / screen.Scaling;
         Height = screen.Bounds.Height / screen.Scaling;
         View = new WallpaperView();
@@ -184,6 +209,22 @@ static class DesktopHost
             SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
         // Windows 11 24H2 : le fond d'écran de Windows (WorkerW) doit rester sous le nôtre.
         if (host.WorkerBelow != IntPtr.Zero) SetWindowPos(host.WorkerBelow, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    /// <summary>Pour le journal : structure du bureau, ou état d'une fenêtre.</summary>
+    public static string Describe(Window? w = null)
+    {
+        if (!OperatingSystem.IsWindows()) return "";
+        try
+        {
+            var progman = FindWindow("Progman", null);
+            var text = $"Progman {progman:X}, icônes dans Progman : {FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero}";
+            if (w == null) return text;
+            var hwnd = Handle(w);
+            Hosts.TryGetValue(hwnd, out var host);
+            return text + $", parent attendu {host.Parent:X}, parent réel {GetParent(hwnd):X}, fenêtre valide {IsWindow(hwnd)}, style {GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64():X}";
+        }
+        catch (Exception e) { return e.Message; }
     }
 
     public static bool IsAttached(Window w)

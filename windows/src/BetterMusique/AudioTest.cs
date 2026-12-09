@@ -52,6 +52,74 @@ static class AudioTest
     }
 
 #if WINDOWS
+    /// <summary>Un enregistrement (entrée du câble virtuel, ou boucle de la sortie) : canal gauche + horodatage des paquets.</summary>
+    sealed class Recorder : IDisposable
+    {
+        readonly NAudio.CoreAudioApi.WasapiCapture capture;
+        readonly List<float> mono = new();
+        readonly List<(double Time, long Frames)> packets = new();
+        readonly ManualResetEventSlim stopped = new();
+        readonly Stopwatch clock;
+        readonly bool isFloat;
+        public string Name { get; }
+        public int Rate => capture.WaveFormat.SampleRate;
+        public string? Error { get; private set; }
+
+        public Recorder(NAudio.CoreAudioApi.WasapiCapture capture, string name, Stopwatch clock)
+        {
+            this.capture = capture;
+            this.clock = clock;
+            Name = name;
+            var f = capture.WaveFormat;
+            isFloat = f.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat
+                      || (f is NAudio.Wave.WaveFormatExtensible x && x.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
+            capture.DataAvailable += (_, e) =>
+            {
+                var now = clock.Elapsed.TotalSeconds;
+                var bytes = f.BitsPerSample / 8;
+                var frame = bytes * f.Channels;
+                lock (mono)
+                {
+                    for (var i = 0; i + frame <= e.BytesRecorded; i += frame)
+                        mono.Add(isFloat ? BitConverter.ToSingle(e.Buffer, i)
+                            : bytes == 2 ? BitConverter.ToInt16(e.Buffer, i) / 32768f
+                            : bytes == 3 ? ((e.Buffer[i] << 8 | e.Buffer[i + 1] << 16 | e.Buffer[i + 2] << 24) >> 8) / 8388608f
+                            : BitConverter.ToInt32(e.Buffer, i) / 2147483648f);
+                    packets.Add((now, mono.Count));
+                }
+            };
+            capture.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception != null) Error = e.Exception.Message;
+                stopped.Set();
+            };
+        }
+
+        public string Describe()
+        {
+            var f = capture.WaveFormat;
+            return $"{Name} : {f.SampleRate} Hz, {f.BitsPerSample} bits {(isFloat ? "flottant" : "entier")}, {f.Channels} canaux";
+        }
+
+        public void Start() => capture.StartRecording();
+
+        public void Stop()
+        {
+            try { capture.StopRecording(); } catch { }
+            stopped.Wait(3000);
+        }
+
+        /// <summary>Le son enregistré, et l'instant (horloge du test) de son premier échantillon.</summary>
+        public (float[] Samples, double Zero, int Packets) Result()
+        {
+            lock (mono)
+                // Paquet arrivé le plus tôt par rapport à son contenu : le moins retardé par l'ordonnanceur.
+                return (mono.ToArray(), packets.Count == 0 ? 0 : packets.Min(p => p.Time - (double)p.Frames / Rate), packets.Count);
+        }
+
+        public void Dispose() => capture.Dispose();
+    }
+
     static bool Scenario(string workDir, List<string> lines)
     {
         Directory.CreateDirectory(workDir);
@@ -66,52 +134,24 @@ static class AudioTest
         try { lines.Add("sortie par défaut : " + devices.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia).FriendlyName); }
         catch (Exception e) { lines.Add("ÉCHEC carte son : aucune sortie (" + e.Message + ")"); return false; }
 
-        // Enregistrement : l'autre bout du câble virtuel s'il existe (flux continu), sinon ce que joue la sortie.
+        var clock = Stopwatch.StartNew();
+        // Deux écoutes : ce que Windows envoie à la carte son (boucle de la sortie : app + Windows, comme sur un vrai PC)
+        // et l'autre bout du câble virtuel (en plus : le retard propre du câble, qu'il ne déclare pas).
+        var recorders = new List<Recorder> { new(new NAudio.Wave.WasapiLoopbackCapture(), "envoyé à la carte son (boucle)", clock) };
         var cable = devices.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active)
             .FirstOrDefault(d => d.FriendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase));
-        NAudio.CoreAudioApi.WasapiCapture capture = cable != null
-            ? new NAudio.CoreAudioApi.WasapiCapture(cable, false, 10)
-            : new NAudio.Wave.WasapiLoopbackCapture();
-        var format = capture.WaveFormat;
-        var isFloat = format.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat
-                      || (format is NAudio.Wave.WaveFormatExtensible x && x.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
-        lines.Add($"enregistrement : {(cable != null ? cable.FriendlyName : "sortie par défaut (boucle)")}, {format.SampleRate} Hz, {format.BitsPerSample} bits {(isFloat ? "flottant" : "entier")}, {format.Channels} canaux");
-
-        var clock = Stopwatch.StartNew();
-        var mono = new List<float>(format.SampleRate * 40);
-        var packets = new List<(double Time, long Frames)>();
-        var stopped = new ManualResetEventSlim();
-        void Hook(NAudio.CoreAudioApi.WasapiCapture c)
+        if (cable != null) recorders.Add(new(new NAudio.CoreAudioApi.WasapiCapture(cable, false, 10), "sortie du câble virtuel", clock));
+        foreach (var r in recorders.ToList())
         {
-            var fmt = c.WaveFormat;
-            format = fmt;
-            isFloat = fmt.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat
-                      || (fmt is NAudio.Wave.WaveFormatExtensible ext && ext.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
-            c.DataAvailable += (_, e) =>
+            try { r.Start(); lines.Add("enregistrement " + r.Describe()); }
+            catch (Exception e)
             {
-                var now = clock.Elapsed.TotalSeconds;
-                var bytesPerSample = format.BitsPerSample / 8;
-                var frameBytes = bytesPerSample * format.Channels;
-                lock (mono)
-                {
-                    for (var i = 0; i + frameBytes <= e.BytesRecorded; i += frameBytes)
-                    {
-                        float v = isFloat ? BitConverter.ToSingle(e.Buffer, i)
-                            : bytesPerSample == 2 ? BitConverter.ToInt16(e.Buffer, i) / 32768f
-                            : bytesPerSample == 3 ? ((e.Buffer[i] << 8 | e.Buffer[i + 1] << 16 | e.Buffer[i + 2] << 24) >> 8) / 8388608f
-                            : BitConverter.ToInt32(e.Buffer, i) / 2147483648f;
-                        mono.Add(v);
-                    }
-                    packets.Add((now, mono.Count));
-                }
-            };
-            c.RecordingStopped += (_, e) =>
-            {
-                if (e.Exception != null) lock (lines) lines.Add("      enregistrement interrompu : " + e.Exception.Message);
-                stopped.Set();
-            };
+                lines.Add($"      {r.Name} : impossible ({e.Message})");
+                r.Dispose();
+                recorders.Remove(r);
+            }
         }
-        Hook(capture);
+        if (recorders.Count == 0) { lines.Add("ÉCHEC enregistrement impossible"); return false; }
 
         var markers = new List<(string Name, double Time)>();
         var positions = new List<(double Time, ulong Id, double Seconds)>();
@@ -151,18 +191,6 @@ static class AudioTest
             return false;
         }
 
-        try { capture.StartRecording(); }
-        catch (UnauthorizedAccessException) when (cable != null)
-        {
-            // Enregistrer une entrée = accès au micro (réglage de confidentialité de Windows) : on écoute alors
-            // directement ce que joue la sortie (boucle), qui ne demande aucune autorisation.
-            lines.Add("      entrée du câble refusée (accès au micro) : enregistrement en boucle de la sortie");
-            capture.Dispose();
-            capture = new NAudio.Wave.WasapiLoopbackCapture();
-            Hook(capture);
-            lines.Add($"enregistrement : sortie par défaut (boucle), {format.SampleRate} Hz, {format.BitsPerSample} bits {(isFloat ? "flottant" : "entier")}, {format.Channels} canaux");
-            capture.StartRecording();
-        }
         logger.Start();
         Thread.Sleep(300);
         engine.SetVolume(1);
@@ -194,29 +222,8 @@ static class AudioTest
         Thread.Sleep(500);
         Volatile.Write(ref logging, false);
         lines.Add("sortie du moteur : " + engine.OutputKind);
-        capture.StopRecording();
-        stopped.Wait(3000);
-        capture.Dispose();
+        foreach (var r in recorders) r.Stop();
         if (!flow) { lines.Add("ÉCHEC scénario : le morceau suivant n'a pas démarré"); return false; }
-
-        // Début de l'enregistrement sur l'horloge : le paquet arrivé le plus tôt par rapport à son contenu.
-        float[] samples;
-        double zero;
-        lock (mono)
-        {
-            samples = mono.ToArray();
-            zero = packets.Count == 0 ? 0 : packets.Min(p => p.Time - (double)p.Frames / format.SampleRate);
-        }
-        lines.Add($"enregistré : {samples.Length / (double)format.SampleRate:0.00} s, {packets.Count} paquets");
-        using (var wav = new NAudio.Wave.WaveFileWriter(Path.Combine(workDir, "recording.wav"), NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(format.SampleRate, 1)))
-            wav.WriteSamples(samples, 0, samples.Length);
-
-        List<SoundCheck.Marker> marks;
-        lock (markers) marks = markers.Select(m => new SoundCheck.Marker(m.Name, m.Time - zero)).ToList();
-        List<SoundCheck.PositionSample> log;
-        lock (positions) log = positions.Select(p => new SoundCheck.PositionSample(p.Time - zero, (int)p.Id - 1, p.Seconds)).ToList();
-        lines.Add("repères : " + string.Join(", ", marks.Select(m => $"{m.Name} {m.Time:0.000} s")));
-        File.WriteAllLines(Path.Combine(workDir, "positions.txt"), log.Select(p => FormattableString.Invariant($"{p.Time:0.000}\t{"ABCD"[p.Track]}\t{p.Seconds:0.000}")));
 
         lock (latencies)
             if (latencies.Count > 0)
@@ -224,20 +231,49 @@ static class AudioTest
                 var sorted = latencies.OrderBy(v => v).ToList();
                 lines.Add($"retard retiré de la position : {sorted[sorted.Count / 2] * 1000:0} ms (de {sorted[0] * 1000:0} à {sorted[^1] * 1000:0} ms)");
             }
+        List<(string Name, double Time)> rawMarks;
+        lock (markers) rawMarks = markers.ToList();
+        List<(double Time, ulong Id, double Seconds)> rawLog;
+        lock (positions) rawLog = positions.ToList();
+        File.WriteAllLines(Path.Combine(workDir, "positions.txt"), rawLog.Select(p => FormattableString.Invariant($"{p.Time:0.000}\t{"ABCD"[(int)p.Id - 1]}\t{p.Seconds:0.000}")));
 
-        var result = SoundCheck.Analyze(samples, format.SampleRate, marks, log);
-        lines.AddRange(result.Lines);
+        var ok = true;
+        var first = true;
+        foreach (var r in recorders)
+        {
+            var (samples, zero, packets) = r.Result();
+            r.Dispose();
+            var file = first ? "recording.wav" : "recording-cable.wav";
+            using (var wav = new NAudio.Wave.WaveFileWriter(Path.Combine(workDir, file), NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(r.Rate, 1)))
+                wav.WriteSamples(samples, 0, samples.Length);
+            lines.Add("");
+            lines.Add($"== {r.Name} ({samples.Length / (double)r.Rate:0.00} s, {packets} paquets{(r.Error != null ? ", interrompu : " + r.Error : "")}) → {file}");
+            var marks = rawMarks.Select(m => new SoundCheck.Marker(m.Name, m.Time - zero)).ToList();
+            var log = rawLog.Select(p => new SoundCheck.PositionSample(p.Time - zero, (int)p.Id - 1, p.Seconds)).ToList();
+            if (first) lines.Add("repères : " + string.Join(", ", marks.Select(m => $"{m.Name} {m.Time:0.000} s")));
+            var result = SoundCheck.Analyze(samples, r.Rate, marks, log);
+            if (first)
+            {
+                // Le jugement : ce que Windows envoie à la carte son. Après le câble virtuel : pour information.
+                lines.AddRange(result.Lines);
+                ok &= result.Ok;
+            }
+            else lines.AddRange(result.Lines.Select(l => "      (info) " + l.Trim()));
+            first = false;
+        }
 
-        // Le même contrôle des clics sur le son tel que BetterMusique l'a confié à Windows.
+        // Clics : le son tel que BetterMusique l'a confié à Windows.
         float[] mixed;
         lock (sent) mixed = sent.ToArray();
         var (analyzed, clicks) = SoundCheck.ClicksBeforeWindows(mixed, Mixer.Rate);
-        lines.Add(!analyzed ? "      son envoyé par BetterMusique : non analysable"
-            : clicks.Count == 0 ? "      son envoyé par BetterMusique à Windows : aucun clic (un clic de l'enregistrement viendrait de la carte son ou de Windows)"
-            : "      son envoyé par BetterMusique à Windows : " + string.Join(", ", clicks.Take(6).Select(c => $"clic ×{c.Ratio:0} à {c.Time:0.000} s du début du son")));
+        lines.Add("");
+        lines.Add(!analyzed ? "ÉCHEC son envoyé par BetterMusique : non analysable"
+            : clicks.Count == 0 ? "OK    aucun clic dans le son envoyé par BetterMusique à Windows"
+            : "ÉCHEC clics dans le son envoyé par BetterMusique : " + string.Join(", ", clicks.Take(6).Select(c => $"×{c.Ratio:0} à {c.Time:0.000} s")));
+        ok &= analyzed && clicks.Count == 0;
         using (var wav = new NAudio.Wave.WaveFileWriter(Path.Combine(workDir, "sent-by-app.wav"), NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(Mixer.Rate, 1)))
             wav.WriteSamples(mixed, 0, mixed.Length);
-        return result.Ok;
+        return ok;
     }
 #endif
 }
