@@ -209,4 +209,72 @@ public class MixerTests
         for (var i = 0; i < 20; i++) m.Read(new float[480 * 2]);   // passe la rampe de démarrage
         Assert.True(a.Drained);
     }
+
+    /// <summary>Sinusoïde (la même sur les deux canaux), comme un vrai son : une coupure nette s'entend (clic).</summary>
+    static PcmStream Sine(ulong id, double freq, double seconds, double from = 0, bool ended = false)
+    {
+        var s = new PcmStream(id, from);
+        var frames = (int)(seconds * Rate);
+        var samples = new float[frames * 2];
+        for (var i = 0; i < frames; i++)
+            samples[i * 2] = samples[i * 2 + 1] = (float)(0.5 * Math.Sin(2 * Math.PI * freq * (from + (double)i / Rate)));
+        s.Write(samples);
+        if (ended) s.MarkEnded();
+        return s;
+    }
+
+    /// <summary>Plus grand saut entre deux échantillons voisins, rapporté à celui d'une sinusoïde propre.</summary>
+    static double WorstJump(float[] left, int from, double freq)
+    {
+        double worst = 0;
+        for (var i = from + 2; i < left.Length; i++)
+            worst = Math.Max(worst, Math.Abs(left[i] - 2 * left[i - 1] + left[i - 2]));
+        var clean = 0.5 * Math.Pow(2 * Math.PI * freq / Rate, 2);
+        return worst / clean;
+    }
+
+    [Fact]
+    public void SeekFadesOutAndBackInWithoutClick()
+    {
+        var m = Playing();
+        var a = Sine(1, 440, 2);
+        m.SetCurrent(a);
+        var before = Render(m, 0.2);
+        // Saut : l'ancien son s'éteint, le nouveau (une autre phase) arrive après un vidage du décodeur.
+        a.BeginSeek(1.003, awaitFlush: false);
+        var gap = Render(m, 0.05);
+        var more = Sine(9, 440, 1, from: 1.003);
+        var buf = new float[(int)(1 * Rate) * 2];
+        more.Read(buf, (int)(1 * Rate));
+        a.Write(buf);
+        var after = Render(m, 0.4);
+        var all = before.Concat(gap).Concat(after).ToArray();
+        Assert.True(WorstJump(all, Rate / 20, 440) < 3, $"clic au saut ({WorstJump(all, Rate / 20, 440):0.0}× la normale)");
+        Assert.True(after.Skip(Rate / 4).Max() > 0.45f, "le son n'est pas revenu");
+    }
+
+    [Fact]
+    public void ManualChangeOfSongHasNoClick()
+    {
+        var m = Playing();
+        m.SetCurrent(Sine(1, 440, 2));
+        var before = Render(m, 0.2);
+        // « Suivant » à la main : le moteur coupe puis démarre un autre morceau, au milieu de son onde.
+        m.SetCurrent(null);
+        m.SetCurrent(Sine(2, 660, 2, from: 0.37));
+        var after = Render(m, 0.3);
+        var all = before.Concat(after).ToArray();
+        Assert.True(WorstJump(all, Rate / 20, 660) < 3, $"clic au changement ({WorstJump(all, Rate / 20, 660):0.0}× la normale)");
+    }
+
+    [Fact]
+    public void GaplessSineStaysClean()
+    {
+        // Sans blanc, la suite exacte d'une onde ne doit être ni coupée ni adoucie (aucune rampe).
+        var m = Playing();
+        m.SetCurrent(Sine(1, 440, 0.5, ended: true));
+        m.Queue(Sine(2, 440, 0.5, from: 0.5, ended: true));
+        var left = Render(m, 0.9);
+        Assert.True(WorstJump(left, Rate / 20, 440) < 1.2, $"défaut à l'enchaînement ({WorstJump(left, Rate / 20, 440):0.00}×)");
+    }
 }

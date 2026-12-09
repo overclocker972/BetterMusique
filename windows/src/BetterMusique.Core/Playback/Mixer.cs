@@ -26,6 +26,10 @@ public sealed class PcmStream
     internal float GainNow;
     /// <summary>Assez de son en réserve pour commencer (ou recommencer après un manque) sans craquement.</summary>
     internal bool Primed;
+    /// <summary>Rampe d'entrée (0 → 1) quand le son (re)démarre au milieu d'une onde : pas de clic.</summary>
+    internal float Entry = 1f;
+    /// <summary>Son qui allait être joué au moment d'un saut : le mixeur le fait disparaître en douceur.</summary>
+    float[]? seekTail;
 
     public PcmStream(ulong id, double startPosition, float gain = 1)
     {
@@ -100,6 +104,22 @@ public sealed class PcmStream
     {
         lock (gate)
         {
+            // Les quelques millisecondes qui allaient sortir : gardées pour un fondu de sortie (sinon : clic).
+            var keep = (int)Math.Min(Mixer.TailFrames * Channels, bufferedSamples);
+            if (keep > 0 && Primed)
+            {
+                var tail = new float[keep];
+                var copied = 0;
+                foreach (var c in chunks)
+                {
+                    var from = copied == 0 ? headOffset : 0;
+                    var n = Math.Min(c.Length - from, keep - copied);
+                    c.AsSpan(from, n).CopyTo(tail.AsSpan(copied));
+                    copied += n;
+                    if (copied >= keep) break;
+                }
+                seekTail = tail;
+            }
             chunks.Clear();
             headOffset = 0;
             bufferedSamples = 0;
@@ -109,6 +129,17 @@ public sealed class PcmStream
             discarding = awaitFlush;
             discardUntil = DateTime.UtcNow.AddMilliseconds(600);
             Primed = false;
+        }
+    }
+
+    /// <summary>Fin de l'ancien son après un saut (une seule fois), ou rien.</summary>
+    internal float[]? TakeSeekTail()
+    {
+        lock (gate)
+        {
+            var t = seekTail;
+            seekTail = null;
+            return t;
         }
     }
 
@@ -183,6 +214,28 @@ public sealed class Mixer
     static readonly float VolumeStep = 1f / (0.04f * Rate);
     static readonly float PauseStep = 1f / (0.025f * Rate);
     static readonly float GainStep = 1f / (0.15f * Rate);
+    static readonly float EntryStep = 1f / (0.008f * Rate);
+
+    /// <summary>Durée (images) du fondu de sortie d'un son coupé : saut, morceau changé à la main, arrêt.</summary>
+    public const int TailFrames = Rate * 12 / 1000;
+    readonly float[] tail = new float[TailFrames * Channels];
+    int tailFrames, tailPos;
+
+    /// <summary>Garde la suite immédiate de <paramref name="s"/> pour la faire disparaître en douceur.</summary>
+    void CaptureTail(PcmStream s)
+    {
+        if (paused && pauseGain <= 0) return;   // déjà silencieux
+        if (!s.Primed) return;
+        var n = s.Read(tail, TailFrames);
+        LoadTail(n, s.GainNow);
+    }
+
+    void LoadTail(int frames, float gain)
+    {
+        for (var i = 0; i < frames * Channels; i++) tail[i] *= gain;
+        tailFrames = frames;
+        tailPos = 0;
+    }
 
     // MARK: Commandes
 
@@ -191,6 +244,7 @@ public sealed class Mixer
     {
         lock (gate)
         {
+            if (current != null && current != stream) CaptureTail(current);
             current = stream;
             queued = null;
             outgoing = null;
@@ -303,13 +357,27 @@ public sealed class Mixer
             double sumSquares = 0;
             long counted = 0;
 
+            // Son coupé (saut, changement de morceau) : il s'éteint en 12 ms au lieu de s'arrêter net.
+            if (current?.TakeSeekTail() is { } seekTail)
+            {
+                var n = Math.Min(seekTail.Length, tail.Length);
+                seekTail.AsSpan(0, n).CopyTo(tail);
+                LoadTail(n / Channels, current.GainNow);
+            }
+            for (var i = 0; i < frames && tailPos < tailFrames; i++, tailPos++)
+            {
+                var w = (float)Math.Cos((double)tailPos / tailFrames * Math.PI / 2) * master[i];
+                output[i * 2] += tail[tailPos * 2] * w;
+                output[i * 2 + 1] += tail[tailPos * 2 + 1] * w;
+            }
+
             // Morceau en cours, avec enchaînement sans blanc sur le suivant.
             var pos = 0;
             while (pos < frames && current is { } cur)
             {
                 if (!cur.Primed)
                 {
-                    if (cur.BufferedFrames >= PrimeSeconds * Rate || cur.SourceEnded) cur.Primed = true;
+                    if (cur.BufferedFrames >= PrimeSeconds * Rate || cur.SourceEnded) { cur.Primed = true; cur.Entry = 0; }
                     else break;
                 }
                 var want = frames - pos;
@@ -318,7 +386,8 @@ public sealed class Mixer
                 {
                     var f = pos + i;
                     cur.GainNow = Approach(cur.GainNow, cur.GainTarget, GainStep);
-                    var g = master[f] * cur.GainNow * (fading ? fadeIn[f] : 1f);
+                    if (cur.Entry < 1f) cur.Entry = Math.Min(1f, cur.Entry + EntryStep);
+                    var g = master[f] * cur.GainNow * Curve(cur.Entry) * (fading ? fadeIn[f] : 1f);
                     var l = scratch[i * 2];
                     var r = scratch[i * 2 + 1];
                     sumSquares += l * l + r * r;

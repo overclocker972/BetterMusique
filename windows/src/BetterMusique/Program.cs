@@ -15,6 +15,9 @@ static class Program
     {
         var t = Array.IndexOf(args, "--selftest");
         if (t >= 0 && t + 2 < args.Length) return SelfTest.Run(args[t + 1], args[t + 2]);
+        // « --audiotest <dossier> <rapport> » : enregistre et analyse le son réellement joué (machine avec carte son).
+        var a = Array.IndexOf(args, "--audiotest");
+        if (a >= 0 && a + 2 < args.Length) return AudioTest.Run(args[a + 1], args[a + 2]);
         var i = Array.IndexOf(args, "--snapshot");
         if (i >= 0 && i + 1 < args.Length)
         {

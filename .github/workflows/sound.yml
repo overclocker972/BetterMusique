@@ -1,0 +1,93 @@
+# Écoute de la version Windows sur une vraie machine Windows : une carte son virtuelle (VB-CABLE, installée par le
+# script de LABSN/sound-ci-helpers, comme dans la CI de la bibliothèque audio de Firefox) reçoit le son de
+# BetterMusique ; on l'enregistre et on l'analyse (fondu, enchaînement sans blanc, pause, saut, clics, décalage des
+# paroles). Puis l'app est lancée pour de vrai, fond d'écran animé activé, et le bureau est photographié.
+# Artefact « BetterMusique-sound-check » : rapport, enregistrement (à écouter), captures du bureau.
+name: Sound check (Windows)
+
+on:
+  push:
+    branches: [windows]
+    paths: ["windows/**", ".github/workflows/sound.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sound:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish (same options as the release)
+        run: |
+          dotnet publish windows/src/BetterMusique/BetterMusique.csproj -c Release -f net10.0-windows10.0.19041.0 -r win-x64 `
+            --self-contained true -p:DebugType=none -p:SatelliteResourceLanguages=fr%3Ben -o "$env:RUNNER_TEMP\app"
+          if ($LASTEXITCODE -ne 0) { throw 'publication impossible' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out" | Out-Null
+
+      - name: Virtual sound card (VB-CABLE)
+        run: |
+          git clone --quiet https://github.com/LABSN/sound-ci-helpers "$env:RUNNER_TEMP\sound-ci-helpers"
+          git -C "$env:RUNNER_TEMP\sound-ci-helpers" checkout --quiet 8d23f568d34e481a2ce2bc94445795476d29b53a
+          & "$env:RUNNER_TEMP\sound-ci-helpers\windows\setup_sound.ps1"
+          Get-CimInstance Win32_SoundDevice | Format-Table -AutoSize Name, Status | Out-String | Tee-Object "$env:RUNNER_TEMP\out\devices.txt"
+
+      - name: Record and analyse real playback
+        run: |
+          $env:BM_SUPPORT_DIR = "$env:RUNNER_TEMP\support-sound"
+          $report = "$env:RUNNER_TEMP\out\audiotest.txt"
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\app\BetterMusique.exe" -ArgumentList '--audiotest', "`"$env:RUNNER_TEMP\out\audio`"", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "écoute en échec ($($p.ExitCode))" }
+
+      - name: Real app with the animated wallpaper
+        if: always()
+        run: |
+          dotnet run -c Release --project windows/tools/BetterMusique.DemoLibrary -- "$env:RUNNER_TEMP\demo"
+          $support = "$env:RUNNER_TEMP\support-desktop"
+          New-Item -ItemType Directory -Force $support | Out-Null
+          '{ "desktopWallpaper": true }' | Set-Content -Encoding utf8 "$support\settings.json"
+          $songs = @(Get-ChildItem "$env:RUNNER_TEMP\demo" -Recurse -Filter '*.wav' | Sort-Object FullName | Select-Object -ExpandProperty FullName)
+          @{ queue = $songs; original = $songs; index = 0; position = 3.0; shuffle = $false; repeatMode = 0; volume = 0.8 } |
+            ConvertTo-Json | Set-Content -Encoding utf8 "$support\playback.json"
+          $env:BM_SUPPORT_DIR = $support
+          $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+            $bmp.Save("$env:RUNNER_TEMP\out\$name.png")
+            $g.Dispose(); $bmp.Dispose()
+          }
+          Shot 'bureau-avant'
+          $app = Start-Process -FilePath "$env:RUNNER_TEMP\app\BetterMusique.exe" -PassThru
+          Start-Sleep -Seconds 15
+          Shot 'app-ouverte'
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep -Seconds 4
+          Shot 'bureau-fond-anime'
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          Shot 'bureau-apres'
+
+      - name: Upload sound check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterMusique-sound-check
+          path: ${{ runner.temp }}/out
