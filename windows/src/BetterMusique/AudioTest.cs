@@ -69,7 +69,7 @@ static class AudioTest
         // Enregistrement : l'autre bout du câble virtuel s'il existe (flux continu), sinon ce que joue la sortie.
         var cable = devices.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active)
             .FirstOrDefault(d => d.FriendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase));
-        using NAudio.CoreAudioApi.WasapiCapture capture = cable != null
+        NAudio.CoreAudioApi.WasapiCapture capture = cable != null
             ? new NAudio.CoreAudioApi.WasapiCapture(cable, false, 10)
             : new NAudio.Wave.WasapiLoopbackCapture();
         var format = capture.WaveFormat;
@@ -81,29 +81,37 @@ static class AudioTest
         var mono = new List<float>(format.SampleRate * 40);
         var packets = new List<(double Time, long Frames)>();
         var stopped = new ManualResetEventSlim();
-        capture.DataAvailable += (_, e) =>
+        void Hook(NAudio.CoreAudioApi.WasapiCapture c)
         {
-            var now = clock.Elapsed.TotalSeconds;
-            var bytesPerSample = format.BitsPerSample / 8;
-            var frameBytes = bytesPerSample * format.Channels;
-            lock (mono)
+            var fmt = c.WaveFormat;
+            format = fmt;
+            isFloat = fmt.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat
+                      || (fmt is NAudio.Wave.WaveFormatExtensible ext && ext.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
+            c.DataAvailable += (_, e) =>
             {
-                for (var i = 0; i + frameBytes <= e.BytesRecorded; i += frameBytes)
+                var now = clock.Elapsed.TotalSeconds;
+                var bytesPerSample = format.BitsPerSample / 8;
+                var frameBytes = bytesPerSample * format.Channels;
+                lock (mono)
                 {
-                    float v = isFloat ? BitConverter.ToSingle(e.Buffer, i)
-                        : bytesPerSample == 2 ? BitConverter.ToInt16(e.Buffer, i) / 32768f
-                        : bytesPerSample == 3 ? ((e.Buffer[i] << 8 | e.Buffer[i + 1] << 16 | e.Buffer[i + 2] << 24) >> 8) / 8388608f
-                        : BitConverter.ToInt32(e.Buffer, i) / 2147483648f;
-                    mono.Add(v);
+                    for (var i = 0; i + frameBytes <= e.BytesRecorded; i += frameBytes)
+                    {
+                        float v = isFloat ? BitConverter.ToSingle(e.Buffer, i)
+                            : bytesPerSample == 2 ? BitConverter.ToInt16(e.Buffer, i) / 32768f
+                            : bytesPerSample == 3 ? ((e.Buffer[i] << 8 | e.Buffer[i + 1] << 16 | e.Buffer[i + 2] << 24) >> 8) / 8388608f
+                            : BitConverter.ToInt32(e.Buffer, i) / 2147483648f;
+                        mono.Add(v);
+                    }
+                    packets.Add((now, mono.Count));
                 }
-                packets.Add((now, mono.Count));
-            }
-        };
-        capture.RecordingStopped += (_, e) =>
-        {
-            if (e.Exception != null) lock (lines) lines.Add("      enregistrement interrompu : " + e.Exception.Message);
-            stopped.Set();
-        };
+            };
+            c.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception != null) lock (lines) lines.Add("      enregistrement interrompu : " + e.Exception.Message);
+                stopped.Set();
+            };
+        }
+        Hook(capture);
 
         var markers = new List<(string Name, double Time)>();
         var positions = new List<(double Time, ulong Id, double Seconds)>();
@@ -133,7 +141,18 @@ static class AudioTest
             return false;
         }
 
-        capture.StartRecording();
+        try { capture.StartRecording(); }
+        catch (UnauthorizedAccessException) when (cable != null)
+        {
+            // Enregistrer une entrée = accès au micro (réglage de confidentialité de Windows) : on écoute alors
+            // directement ce que joue la sortie (boucle), qui ne demande aucune autorisation.
+            lines.Add("      entrée du câble refusée (accès au micro) : enregistrement en boucle de la sortie");
+            capture.Dispose();
+            capture = new NAudio.Wave.WasapiLoopbackCapture();
+            Hook(capture);
+            lines.Add($"enregistrement : sortie par défaut (boucle), {format.SampleRate} Hz, {format.BitsPerSample} bits {(isFloat ? "flottant" : "entier")}, {format.Channels} canaux");
+            capture.StartRecording();
+        }
         logger.Start();
         Thread.Sleep(300);
         engine.SetVolume(1);
@@ -167,6 +186,7 @@ static class AudioTest
         lines.Add("sortie du moteur : " + engine.OutputKind);
         capture.StopRecording();
         stopped.Wait(3000);
+        capture.Dispose();
         if (!flow) { lines.Add("ÉCHEC scénario : le morceau suivant n'a pas démarré"); return false; }
 
         // Début de l'enregistrement sur l'horloge : le paquet arrivé le plus tôt par rapport à son contenu.

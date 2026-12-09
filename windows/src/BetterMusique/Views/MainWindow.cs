@@ -485,7 +485,13 @@ static class WindowGeometry
         w.Width = 1280;
         w.Height = 820;
         w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        if (App.IsSnapshot || Json.TryRead<Geometry>(FilePath) is not { } g) return;
+        if (App.IsSnapshot) return;
+        if (Json.TryRead<Geometry>(FilePath) is not { } g)
+        {
+            // Petit écran (1366 × 768, 1024 × 768…) : la taille par défaut dépasserait, barre de titre hors de l'écran.
+            w.Opened += (_, _) => FitOnScreen(w, center: true);
+            return;
+        }
         w.Width = Math.Max(940, g.Width);
         w.Height = Math.Max(600, g.Height);
         w.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -496,8 +502,33 @@ static class WindowGeometry
             var screen = w.Screens.ScreenFromWindow(w);
             if (screen == null || !screen.WorkingArea.Intersects(new PixelRect(w.Position, new PixelSize((int)w.Width, (int)w.Height))))
                 w.Position = w.Screens.Primary is { } s ? s.WorkingArea.Center - new PixelPoint((int)(w.Width / 2), (int)(w.Height / 2)) : default;
+            FitOnScreen(w, center: false);
             if (g.Maximized) w.WindowState = WindowState.Maximized;
         };
+    }
+
+    /// <summary>La fenêtre tient entièrement dans la zone utile de son écran (barre des tâches exclue).</summary>
+    static void FitOnScreen(Window w, bool center)
+    {
+        var screen = w.Screens.ScreenFromWindow(w) ?? w.Screens.Primary;
+        if (screen == null) return;
+        var area = screen.WorkingArea;
+        var k = screen.Scaling;
+        double maxW = area.Width / k, maxH = area.Height / k;
+        var tooBig = w.Width > maxW || w.Height > maxH;
+        w.MinWidth = Math.Min(w.MinWidth, maxW);
+        w.MinHeight = Math.Min(w.MinHeight, maxH);
+        w.Width = Math.Min(w.Width, maxW);
+        w.Height = Math.Min(w.Height, maxH);
+        int pw = (int)Math.Ceiling(w.Width * k), ph = (int)Math.Ceiling(w.Height * k);
+        if (center && tooBig)
+        {
+            w.Position = new PixelPoint(area.X + Math.Max(0, (area.Width - pw) / 2), area.Y + Math.Max(0, (area.Height - ph) / 2));
+            return;
+        }
+        var x = Math.Max(area.X, Math.Min(w.Position.X, area.Right - pw));
+        var y = Math.Max(area.Y, Math.Min(w.Position.Y, area.Bottom - ph));
+        if (x != w.Position.X || y != w.Position.Y) w.Position = new PixelPoint(x, y);
     }
 
     public static void Save(Window w)

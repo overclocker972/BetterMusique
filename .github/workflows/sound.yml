@@ -43,6 +43,13 @@ jobs:
           git clone --quiet https://github.com/LABSN/sound-ci-helpers "$env:RUNNER_TEMP\sound-ci-helpers"
           git -C "$env:RUNNER_TEMP\sound-ci-helpers" checkout --quiet 8d23f568d34e481a2ce2bc94445795476d29b53a
           & "$env:RUNNER_TEMP\sound-ci-helpers\windows\setup_sound.ps1"
+          # Enregistrer l'entrée du câble = accès au micro : autorisé pour les applications de bureau de cette machine.
+          foreach ($root in 'HKCU:', 'HKLM:') {
+            $k = "$root\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            New-Item -Path "$k\NonPackaged" -Force | Out-Null
+            Set-ItemProperty -Path $k -Name Value -Value Allow
+            Set-ItemProperty -Path "$k\NonPackaged" -Name Value -Value Allow
+          }
           Get-CimInstance Win32_SoundDevice | Format-Table -AutoSize Name, Status | Out-String | Tee-Object "$env:RUNNER_TEMP\out\devices.txt"
 
       - name: Record and analyse real playback
@@ -60,11 +67,17 @@ jobs:
           $support = "$env:RUNNER_TEMP\support-desktop"
           New-Item -ItemType Directory -Force $support | Out-Null
           '{ "desktopWallpaper": true }' | Set-Content -Encoding utf8 "$support\settings.json"
+          $env:BM_SUPPORT_DIR = $support
+          $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
+          # Premier lancement : la bibliothèque est construite (la file d'attente n'est reprise qu'aux lancements suivants).
+          $first = Start-Process -FilePath "$env:RUNNER_TEMP\app\BetterMusique.exe" -PassThru
+          Start-Sleep -Seconds 12
+          Stop-Process -Id $first.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           $songs = @(Get-ChildItem "$env:RUNNER_TEMP\demo" -Recurse -Filter '*.wav' | Sort-Object FullName | Select-Object -ExpandProperty FullName)
           @{ queue = $songs; original = $songs; index = 0; position = 3.0; shuffle = $false; repeatMode = 0; volume = 0.8 } |
             ConvertTo-Json | Set-Content -Encoding utf8 "$support\playback.json"
-          $env:BM_SUPPORT_DIR = $support
-          $env:BM_MUSIC_DIR = "$env:RUNNER_TEMP\demo"
+          Get-ChildItem $support | Format-Table Name, Length | Out-String | Write-Host
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           function Shot($name) {
             $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
