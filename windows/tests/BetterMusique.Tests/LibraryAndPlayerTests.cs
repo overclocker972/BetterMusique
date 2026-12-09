@@ -8,6 +8,15 @@ namespace BetterMusique.Tests;
 [Collection("AppPaths")]
 public class LibraryTests
 {
+    /// <summary>La sauvegarde du cache se fait en arrière-plan (écriture atomique) : on attend le fichier, pas un délai fixe.</summary>
+    static async Task SaveAndWait(LibraryStore lib, TempDir support)
+    {
+        var path = support.File("library-cache.json");
+        lib.SaveNow();
+        for (var i = 0; i < 200 && !File.Exists(path); i++) await Task.Delay(50);
+        Assert.True(File.Exists(path), "cache de la bibliothèque non écrit");
+    }
+
     static async Task<LibraryStore> Open(TempDir support, string root)
     {
         var lib = new LibraryStore(support.File("library-cache.json"));
@@ -88,8 +97,7 @@ public class LibraryTests
         Fixtures.AddTrack(root, "A/1.wav");
         var lib = await Open(support, root.Path);
         Assert.Single(lib.AllTracks);
-        lib.SaveNow();
-        await Task.Delay(200);
+        await SaveAndWait(lib, support);
         lib.Close();
         root.Dispose(); // dossier débranché / supprimé
 
@@ -106,8 +114,7 @@ public class LibraryTests
         using var root = new TempDir("musique");
         Fixtures.AddTrack(root, "A/1.wav", title: "Un");
         var lib = await Open(support, root.Path);
-        lib.SaveNow();
-        await Task.Delay(200);
+        await SaveAndWait(lib, support);
         lib.Close();
         var cached = new LibraryStore(support.File("library-cache.json"));
         var loaded = false;
