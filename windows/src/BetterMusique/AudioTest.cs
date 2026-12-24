@@ -6,7 +6,8 @@ namespace BetterMusique;
 
 /// <summary>
 /// « --audiotest &lt;dossier de travail&gt; &lt;rapport&gt; » : sur une machine Windows avec une carte son (même virtuelle),
-/// joue un scénario avec le vrai moteur (fondu, enchaînement sans blanc, pause, saut, suivant) et enregistre ce qui
+/// joue un scénario avec le vrai moteur (fondu, enchaînement sans blanc, pause, saut, suivant, puis saut et suivant
+/// en plein fondu) et enregistre ce qui
 /// sort réellement de la carte son, puis l'analyse (<see cref="SoundCheck"/>). Laisse recording.wav pour l'écoute.
 /// N'utilise que des sons de test générés dans le dossier de travail.
 /// </summary>
@@ -120,6 +121,9 @@ static class AudioTest
         public void Dispose() => capture.Dispose();
     }
 
+    /// <summary>Morceaux joués, par numéro (1 = A…) : fichier de test et nom. A, B et C sont rejoués pour la fin du scénario.</summary>
+    static readonly (int File, string Name)[] Plays = [(0, "A"), (1, "B"), (2, "C"), (3, "D"), (0, "A2"), (1, "B2"), (2, "C2")];
+
     static bool Scenario(string workDir, List<string> lines)
     {
         Directory.CreateDirectory(workDir);
@@ -159,7 +163,7 @@ static class AudioTest
         void Mark(string name) { lock (markers) markers.Add((name, clock.Elapsed.TotalSeconds)); }
 
         using var engine = VlcEngine.Create();
-        var sent = new List<float>(Mixer.Rate * 40);
+        var sent = new List<float>(Mixer.Rate * 60);
         engine.Tap = samples =>
         {
             lock (sent) for (var i = 0; i < samples.Length; i += 2) sent.Add(samples[i]);
@@ -167,7 +171,7 @@ static class AudioTest
         var latencies = new List<double>();
         engine.Event += e =>
         {
-            if (e is AudioEvent.Started s) lock (started) if (started.Add(s.Id)) Mark("début " + "ABCD"[(int)s.Id - 1]);
+            if (e is AudioEvent.Started s) lock (started) if (started.Add(s.Id)) Mark("début " + Plays[(int)s.Id - 1].Name);
             if (e is AudioEvent.Failed f) Mark("refusé " + f.Id);
         };
         var logging = true;
@@ -190,6 +194,8 @@ static class AudioTest
             while (DateTime.UtcNow < until) { lock (started) if (started.Contains(id)) return true; Thread.Sleep(10); }
             return false;
         }
+
+        AudioRequest Request(ulong id) => new(id, tracks[Plays[id - 1].File], 0, Plays[id - 1].Name.ToLowerInvariant(), 10);
 
         logger.Start();
         Thread.Sleep(300);
@@ -215,8 +221,27 @@ static class AudioTest
             Thread.Sleep(1500);
             Mark("saut"); engine.Seek(7);
             Thread.Sleep(1500);
-            Mark("suivant"); engine.Start(new AudioRequest(4, tracks[3], 0, "d", 10), 0, true);
+            Mark("suivant"); engine.Start(Request(4), 0, true);
             Thread.Sleep(2500);
+            // Fondu D → A (3 s) ; une seconde après son début, saut à 3 s : D doit se taire, A continuer à 3 s.
+            engine.SetCrossfade(3, false);
+            engine.SetNext(Request(5));
+            flow = WaitStarted(5, 15);
+        }
+        if (flow)
+        {
+            Thread.Sleep(1000);
+            Mark("saut fondu"); engine.Seek(3);
+            Thread.Sleep(1500);
+            // Fondu A → B ; une seconde après son début, « suivant » à la main → C : A et B doivent se taire.
+            engine.SetNext(Request(6));
+            flow = WaitStarted(6, 15);
+        }
+        if (flow)
+        {
+            Thread.Sleep(1000);
+            Mark("suivant fondu"); engine.Start(Request(7), 0, true);
+            Thread.Sleep(2000);
         }
         Mark("arrêt"); engine.Stop();
         Thread.Sleep(500);
@@ -235,7 +260,7 @@ static class AudioTest
         lock (markers) rawMarks = markers.ToList();
         List<(double Time, ulong Id, double Seconds)> rawLog;
         lock (positions) rawLog = positions.ToList();
-        File.WriteAllLines(Path.Combine(workDir, "positions.txt"), rawLog.Select(p => FormattableString.Invariant($"{p.Time:0.000}\t{"ABCD"[(int)p.Id - 1]}\t{p.Seconds:0.000}")));
+        File.WriteAllLines(Path.Combine(workDir, "positions.txt"), rawLog.Select(p => FormattableString.Invariant($"{p.Time:0.000}\t{Plays[(int)p.Id - 1].Name}\t{p.Seconds:0.000}")));
 
         var ok = true;
         var first = true;
@@ -249,7 +274,7 @@ static class AudioTest
             lines.Add("");
             lines.Add($"== {r.Name} ({samples.Length / (double)r.Rate:0.00} s, {packets} paquets{(r.Error != null ? ", interrompu : " + r.Error : "")}) → {file}");
             var marks = rawMarks.Select(m => new SoundCheck.Marker(m.Name, m.Time - zero)).ToList();
-            var log = rawLog.Select(p => new SoundCheck.PositionSample(p.Time - zero, (int)p.Id - 1, p.Seconds)).ToList();
+            var log = rawLog.Select(p => new SoundCheck.PositionSample(p.Time - zero, Plays[(int)p.Id - 1].File, p.Seconds)).ToList();
             if (first) lines.Add("repères : " + string.Join(", ", marks.Select(m => $"{m.Name} {m.Time:0.000} s")));
             var result = SoundCheck.Analyze(samples, r.Rate, marks, log);
             if (first)

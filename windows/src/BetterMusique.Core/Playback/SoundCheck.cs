@@ -58,7 +58,8 @@ public static class SoundCheck
     }
 
     /// <summary>
-    /// Scénario joué : A (fondu 3 s) → B (sans blanc) → C ; pause 1 s ; reprise ; saut à 7 s ; « suivant » à la main → D.
+    /// Scénario joué : A (fondu 3 s) → B (sans blanc) → C ; pause 1 s ; reprise ; saut à 7 s ; « suivant » à la main → D ;
+    /// fondu D → A, saut à 3 s en plein fondu ; fondu A → B, « suivant » à la main en plein fondu → C.
     /// </summary>
     public static Result Analyze(float[] mono, int rate, IReadOnlyList<Marker> markers, IReadOnlyList<PositionSample> positions)
     {
@@ -150,6 +151,10 @@ public static class SoundCheck
         if (!double.IsNaN(pause)) expected.Add((pause - 0.05, resume + 0.4, "pause"));
         if (!double.IsNaN(seek)) expected.Add((seek - 0.05, seek + 0.6, "saut"));
         if (!double.IsNaN(skip)) expected.Add((skip - 0.05, skip + 0.6, "suivant"));
+        var seekInFade = M("saut fondu");
+        var skipInFade = M("suivant fondu");
+        if (!double.IsNaN(seekInFade)) expected.Add((seekInFade - 0.05, seekInFade + 0.6, "saut pendant un fondu"));
+        if (!double.IsNaN(skipInFade)) expected.Add((skipInFade - 0.05, skipInFade + 0.6, "suivant pendant un fondu"));
         var end = double.IsNaN(stop) ? mono.Length / (double)rate - 0.5 : stop - 0.05;
         var holes = a.Holes(onsetA + 0.2, end, level);
         var unexpected = holes.Where(h => !expected.Any(e => h.From >= e.From && h.To <= e.To)).ToList();
@@ -157,7 +162,27 @@ public static class SoundCheck
         r.Check("aucun blanc imprévu", unexpected.Count > 0 ? string.Join(", ", unexpected.Select(h => $"blanc de {(h.To - h.From) * 1000:0} ms à {h.From:0.000} s")) : null,
             "blancs attendus : " + (known.Any() ? string.Join(", ", known) : "aucun"));
 
-        // 6. Clics : saut anormal entre deux échantillons voisins (coupure nette). La jonction B → C est exclue :
+        // 6. Saut et « suivant » en plein fondu : le morceau qui s'effaçait se tait aussitôt, celui qu'on écoute
+        //    continue à plein niveau (pas de fondu figé à mi-chemin, pas de retour du morceau précédent).
+        if (!double.IsNaN(seekInFade))
+        {
+            double d = a.Median(3, seekInFade + 0.7, seekInFade + 1.2), na = a.Median(0, seekInFade + 0.7, seekInFade + 1.2);
+            r.Check("saut pendant un fondu D → A",
+                d > level * 0.03 ? $"D encore audible après le saut ({d / level * 100:0} %)"
+                : na < level * 0.9 ? $"A pas à plein niveau après le saut ({na / level * 100:0} %)" : null,
+                $"après le saut : A {na / level * 100:0} %, D {d / level * 100:0} %");
+        }
+        if (!double.IsNaN(skipInFade))
+        {
+            double na = a.Median(0, skipInFade + 0.7, skipInFade + 1.5), b = a.Median(1, skipInFade + 0.7, skipInFade + 1.5),
+                c = a.Median(2, skipInFade + 0.7, skipInFade + 1.5);
+            r.Check("« suivant » pendant un fondu A → B",
+                Math.Max(na, b) > level * 0.03 ? $"A ou B encore audible après « suivant » (A {na / level * 100:0} %, B {b / level * 100:0} %)"
+                : c < level * 0.9 ? $"C pas à plein niveau après « suivant » ({c / level * 100:0} %)" : null,
+                $"après « suivant » : C {c / level * 100:0} %, A {na / level * 100:0} %, B {b / level * 100:0} %");
+        }
+
+        // 7. Clics : saut anormal entre deux échantillons voisins (coupure nette). La jonction B → C est exclue :
         //    les deux fichiers de test ne se raccordent pas (ce n'est pas un défaut de lecture).
         var exclude = double.IsNaN(onsetC) ? new List<(double, double)>() : [(onsetC - 0.03, onsetC + 0.03)];
         var clicks = a.Clicks(onsetA - 0.1, mono.Length / (double)rate, level, Frequency(3, Segments - 1), exclude);
