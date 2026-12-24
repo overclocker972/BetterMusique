@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using BetterMusique.Core.Model;
 using BetterMusique.Core.Playback;
 using BetterMusique.Core.Util;
@@ -465,17 +466,26 @@ public sealed class VlcEngine : IAudioEngine
 
     // MARK: Position, niveau
 
+    /// <summary>Boîte (une seule référence) : lue sans verrou depuis l'interface, jamais à moitié écrite.</summary>
+    volatile StrongBox<(ulong Id, double Seconds)?> lastPosition = new(null);
+
     public (ulong Id, double Seconds)? Position()
     {
-        lock (gate)
+        // Appelée par l'interface toutes les 50 ms : elle n'attend jamais un arrêt de lecteur (Player.Stop,
+        // parfois long) fait sous le verrou, sinon la fenêtre se fige pendant les enchaînements.
+        if (!Monitor.TryEnter(gate, 15)) return lastPosition.Value;
+        try
         {
-            if (disposed) return null;
+            (ulong Id, double Seconds)? pos;
             var c = Cur;
-            if (c.Request is not { } r) return null;
-            if (c.Stream is not { } s) return (r.Id, c.PendingStart);
-            if (c.Ended && s.Drained) return (r.Id, Math.Max(s.Position, r.Duration));
-            return (r.Id, mixer.PositionOf(s));
+            if (disposed || c.Request is not { } r) pos = null;
+            else if (c.Stream is not { } s) pos = (r.Id, c.PendingStart);
+            else if (c.Ended && s.Drained) pos = (r.Id, Math.Max(s.Position, r.Duration));
+            else pos = (r.Id, mixer.PositionOf(s));
+            lastPosition = new(pos);
+            return pos;
         }
+        finally { Monitor.Exit(gate); }
     }
 
     public void SetMetering(bool on) { }
@@ -514,6 +524,9 @@ public sealed class VlcEngine : IAudioEngine
             if (cur.Request is not { } r || cur.Stream is not { } stream || !cur.Started) return;
             var len = LengthOf(cur);
             var remaining = len > 0 ? len - stream.Position : double.MaxValue;
+            // Fichier entièrement décodé : il reste exactement le son en réserve, quelle que soit la durée annoncée
+            // (souvent fausse, ou approximative après un saut) : sinon le fondu commence trop tard, voire jamais.
+            if (stream.SourceEnded) remaining = Math.Min(remaining, stream.BufferedFrames / (double)PcmStream.Rate);
 
             // Préparer le suivant un peu avant la fin.
             if (next is { } n && preload == null && outgoing == null && (cur.Ended || remaining <= (crossfade > 0 ? crossfade + FadeLead : GaplessLead)))
