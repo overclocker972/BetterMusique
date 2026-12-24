@@ -79,6 +79,9 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
     readonly string stateUrl;
     ulong idCounter, currentId;
     (ulong Id, int Index, string Path)? pendingNext;
+    /// <summary>Suivant remplacé par une modification de la file : le moteur a pu le démarrer juste avant
+    /// de l'apprendre (fondu déjà commencé), et son « Started » arrive alors après coup.</summary>
+    (ulong Id, string Path)? replacedNext;
     bool hasStream;
     Timer? ticker;
     bool tickQueued;
@@ -213,6 +216,7 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
         Engine.Stop();
         hasStream = false;
         pendingNext = null;
+        replacedNext = null;
         Queue = Array.Empty<Track>();
         originalQueue = new();
         Index = null;
@@ -345,6 +349,7 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
         currentId = id;
         Index = i;
         pendingNext = null;
+        replacedNext = null;
         hasStream = true;
         CurrentTime = seekTo;
         Duration = Queue[i].Duration;
@@ -360,6 +365,7 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
     {
         if (Index == null || NextIndex(true) is not { } n0)
         {
+            Replace();
             pendingNext = null;
             Engine.SetNext(null);
             return;
@@ -369,7 +375,7 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
         {
             if (Following(n) is not { } after || (after == Index && RepeatMode != RepeatMode.One))
             {
-                pendingNext = null; Engine.SetNext(null); return;
+                Replace(); pendingNext = null; Engine.SetNext(null); return;
             }
             n = after;
         }
@@ -377,8 +383,29 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
         if (pendingNext is { } p && p.Index == n && p.Path == path) return;
         var id = NewId();
         if (Request(Queue[n], id) is not { } req) return;
+        Replace();
         pendingNext = (id, n, path);
         Engine.SetNext(req);
+    }
+
+    void Replace()
+    {
+        if (pendingNext is { } old) replacedNext = (old.Id, old.Path);
+    }
+
+    /// <summary>Place dans la file du morceau que le moteur vient de démarrer, ou null s'il n'y est plus.</summary>
+    int? StartedIndex(ulong id)
+    {
+        if (pendingNext is { } p && p.Id == id)
+            return p.Index < Queue.Count && Queue[p.Index].Path == p.Path ? p.Index : null;
+        if (replacedNext is not { } r || r.Id != id) return null;
+        var from = Index is { } i ? i + 1 : 0;
+        for (var k = 0; k < Queue.Count; k++)
+        {
+            var j = (from + k) % Queue.Count;
+            if (Queue[j].Path == r.Path) return j;
+        }
+        return null;
     }
 
     int? Following(int i)
@@ -411,20 +438,23 @@ public sealed partial class PlayerService : ObservableObject, IDisposable
                 if (d.Id == currentId && d.Seconds > 0 && Math.Abs(d.Seconds - Duration) > 0.01) Duration = d.Seconds;
                 break;
             case AudioEvent.Started s:
-                if (pendingNext is not { } p || p.Id != s.Id || p.Index >= Queue.Count || Queue[p.Index].Path != p.Path) return;
+                if (StartedIndex(s.Id) is not { } si) return;
                 currentId = s.Id;
-                Index = p.Index;
+                Index = si;
                 pendingNext = null;
+                replacedNext = null;
                 CurrentTime = 0;
-                Duration = Queue[p.Index].Duration;
+                Duration = Queue[si].Duration;
                 consecutiveFailures = 0;
                 ScheduleNext();
                 TrackDidChange(true);
                 break;
             case AudioEvent.Finished f:
                 if (f.Id != currentId || Index is not { } idx) return;
+                // Le moteur n'a pas pu enchaîner seul (suivant pas prêt à temps) : la file continue.
+                if (NextIndex(true) is { } following) StartPlayback(following, true);
                 // Fin de la file : on revient au début du dernier morceau, en pause.
-                StartPlayback(idx, false);
+                else StartPlayback(idx, false);
                 break;
             case AudioEvent.Failed fl:
                 if (fl.Id == currentId) CurrentFailed();

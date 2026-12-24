@@ -341,4 +341,82 @@ public class PlayerTests
         Assert.Equal("b.mp3", p.Current?.Path); // fin de file : retour au début du dernier morceau, en pause
         p.Dispose();
     }
+
+    /// <summary>Moteur piloté par le test : il note les demandes et laisse le test émettre les événements.</summary>
+    sealed class ScriptedEngine : IAudioEngine
+    {
+        public event Action<AudioEvent>? Event;
+        public AudioRequest? Current, Next;
+        public void Raise(AudioEvent e) => Event?.Invoke(e);
+        public void Start(AudioRequest request, double at, bool play) { Current = request; }
+        public void SetNext(AudioRequest? request) => Next = request;
+        public void Play() { }
+        public void Pause() { }
+        public void Seek(double seconds) { }
+        public void Stop() { Current = null; Next = null; }
+        public void SetVolume(float volume) { }
+        public void SetCrossfade(double seconds, bool skipSameAlbum) { }
+        public void SetNormalization(bool on) { }
+        public void UpdateGain(ulong id, float db) { }
+        public void SetEqualizer(bool enabled, double[] bands, double preamp) { }
+        public (ulong Id, double Seconds)? Position() => Current == null ? null : (Current.Id, 0);
+        public double CurrentLevel() => 0;
+        public void SetMetering(bool on) { }
+        public void Dispose() { }
+    }
+
+    static (PlayerService, ScriptedEngine, TempDir) MakeScripted()
+    {
+        var dir = new TempDir();
+        var engine = new ScriptedEngine();
+        var p = new PlayerService(engine, dir.File("playback.json"));
+        p.SetRoot(dir.Path);
+        return (p, engine, dir);
+    }
+
+    [Fact]
+    public void EndOfTrackGoesOnWhenTheEngineCouldNotChain()
+    {
+        // Le moteur n'a pas pu préparer le suivant à temps (durée annoncée trop longue, morceau plus court
+        // que le fondu…) : il signale la fin du morceau. La file continue, elle ne s'arrête pas.
+        var (p, engine, dir) = MakeScripted();
+        using var _ = dir;
+        p.Play(Tracks(3));
+        engine.Raise(new AudioEvent.Finished(engine.Current!.Id));
+        Assert.Equal("t2.mp3", p.Current?.Path);
+        Assert.True(p.IsPlaying);
+        Assert.EndsWith("t2.mp3", engine.Current!.Path);
+        p.Dispose();
+    }
+
+    [Fact]
+    public void EndOfQueueStillPausesOnTheLastTrack()
+    {
+        var (p, engine, dir) = MakeScripted();
+        using var _ = dir;
+        p.Play(Tracks(2), 1);
+        engine.Raise(new AudioEvent.Finished(engine.Current!.Id));
+        Assert.Equal("t2.mp3", p.Current?.Path);
+        Assert.False(p.IsPlaying);
+        p.Dispose();
+    }
+
+    [Fact]
+    public void TrackStartedJustBeforeAQueueChangeIsShown()
+    {
+        // Le moteur commence le fondu vers t2 ; avant que l'interface ne l'apprenne, on insère un morceau
+        // après le morceau en cours. Le moteur joue bien t2 : l'affichage doit suivre.
+        var (p, engine, dir) = MakeScripted();
+        using var _ = dir;
+        var list = Tracks(3);
+        p.Play(list);
+        var started = engine.Next!;
+        p.PlayNext([Fixtures.Track("x.mp3")]);
+        Assert.NotEqual(started.Id, engine.Next!.Id);
+        engine.Raise(new AudioEvent.Started(started.Id));
+        Assert.Equal("t2.mp3", p.Current?.Path);
+        Assert.Equal(2, p.Index);
+        Assert.EndsWith("t3.mp3", engine.Next!.Path);
+        p.Dispose();
+    }
 }
