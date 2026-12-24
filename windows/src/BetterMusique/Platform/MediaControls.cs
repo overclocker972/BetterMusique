@@ -41,6 +41,7 @@ sealed class SmtcControls : IDisposable
     string? shownPath;
     byte[]? shownArtwork;
     DateTime lastTimeline;
+    double lastTimelinePosition;
     bool lastPlaying;
 
     public SmtcControls(AppModel model)
@@ -88,10 +89,14 @@ sealed class SmtcControls : IDisposable
     {
         if (e.PropertyName == nameof(PlayerService.CurrentTime))
         {
-            // La position avance d'elle-même dans Windows : on ne la recale que de temps en temps.
-            if (DateTime.UtcNow - lastTimeline > TimeSpan.FromSeconds(5)) UpdateTimeline();
+            // La position avance d'elle-même dans Windows : on ne la recale que de temps en temps,
+            // ou tout de suite après un saut (sinon Windows affiche l'ancienne position pendant 5 s).
+            var elapsed = (DateTime.UtcNow - lastTimeline).TotalSeconds;
+            var expected = lastTimelinePosition + (lastPlaying ? elapsed : 0);
+            if (elapsed > 5 || Math.Abs(model.Player.CurrentTime - expected) > 1.5) UpdateTimeline();
             return;
         }
+        if (e.PropertyName == nameof(PlayerService.Duration)) UpdateTimeline();
         Refresh(false);
     }
 
@@ -124,7 +129,8 @@ sealed class SmtcControls : IDisposable
                 return;
             }
             var art = model.NowPlayingArtworkPath == t.Path ? model.NowPlayingArtwork : null;
-            if (force || shownPath != t.Path || !ReferenceEquals(shownArtwork, art))
+            var trackChanged = shownPath != t.Path;
+            if (force || trackChanged || !ReferenceEquals(shownArtwork, art))
             {
                 shownPath = t.Path;
                 shownArtwork = art;
@@ -138,7 +144,8 @@ sealed class SmtcControls : IDisposable
                 d.Thumbnail = art == null ? null : Thumbnail(art);
                 d.Update();
             }
-            if (force || lastPlaying != p.IsPlaying) UpdateTimeline();
+            // Nouveau morceau : sa durée et sa position tout de suite, pas celles du précédent.
+            if (force || trackChanged || lastPlaying != p.IsPlaying) UpdateTimeline();
             lastPlaying = p.IsPlaying;
         }
         catch (Exception e) { Log.Write("contrôles multimédias : " + e.Message); }
@@ -150,6 +157,7 @@ sealed class SmtcControls : IDisposable
         try
         {
             var p = model.Player;
+            lastTimelinePosition = p.CurrentTime;
             var dur = TimeSpan.FromSeconds(Math.Max(0, p.Duration));
             smtc.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
             {
