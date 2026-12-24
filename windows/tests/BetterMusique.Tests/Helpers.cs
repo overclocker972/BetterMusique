@@ -104,3 +104,44 @@ public sealed class IsolatedSupport : IDisposable
 
 [CollectionDefinition("AppPaths", DisableParallelization = true)]
 public sealed class AppPathsCollection;
+
+/// <summary>
+/// Un seul fil qui exécute tout ce qu'on lui confie, comme le fil de l'interface :
+/// les « await » y reviennent, donc deux appels ne s'exécutent jamais en même temps.
+/// </summary>
+public sealed class PumpContext : SynchronizationContext, IDisposable
+{
+    readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object?)> queue = new();
+    readonly Thread thread;
+
+    public PumpContext()
+    {
+        thread = new Thread(() =>
+        {
+            SetSynchronizationContext(this);
+            foreach (var (callback, state) in queue.GetConsumingEnumerable()) callback(state);
+        }) { IsBackground = true, Name = "pump" };
+        thread.Start();
+    }
+
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        try { queue.Add((d, state)); } catch (InvalidOperationException) { }
+    }
+
+    public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+
+    /// <summary>Lance <paramref name="work"/> sur ce fil et rend son résultat.</summary>
+    public Task<T> Run<T>(Func<Task<T>> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(async _ =>
+        {
+            try { done.SetResult(await work()); }
+            catch (Exception e) { done.SetException(e); }
+        }, null);
+        return done.Task;
+    }
+
+    public void Dispose() => queue.CompleteAdding();
+}

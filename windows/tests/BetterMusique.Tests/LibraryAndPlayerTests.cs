@@ -124,6 +124,39 @@ public class LibraryTests
         Assert.Equal("Un", cached.AllTracks[0].Title);
         cached.Close();
     }
+
+    /// <summary>
+    /// Changer de dossier de musique pendant le scan du précédent : le nouveau dossier doit être lu
+    /// (avant : la demande était mise en attente puis oubliée, la bibliothèque restait vide).
+    /// </summary>
+    [Fact]
+    public async Task ChangingFolderDuringAScanReadsTheNewFolder()
+    {
+        using var support = new TempDir();
+        using var first = new TempDir("premier");
+        using var second = new TempDir("second");
+        var wav = Fixtures.Wav(0.2);
+        for (var i = 0; i < 600; i++)
+        {
+            var path = first.Write($"A/{i:D3}.wav", wav);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        }
+        Fixtures.AddTrack(second, "B/Seul.wav", title: "Seul");
+
+        using var ui = new PumpContext();
+        var lib = await ui.Run(() => Task.FromResult(new LibraryStore(support.File("library-cache.json"))));
+        var openFirst = ui.Run(async () => { await lib.OpenAsync(first.Path); return true; });
+        Assert.True(await Fixtures.WaitUntil(() => lib.ScanDone > 0), "le premier scan n'a pas commencé");
+        Assert.False(openFirst.IsCompleted, "le premier scan est fini trop tôt pour le test");
+
+        await ui.Run(async () => { await lib.OpenAsync(second.Path); return true; });
+        await openFirst;
+
+        Assert.Equal(FolderStatus.Available, lib.Status);
+        Assert.True(lib.HasLoaded);
+        Assert.Equal("Seul", Assert.Single(lib.AllTracks).Title);
+        lib.Close();
+    }
 }
 
 [Collection("AppPaths")]
