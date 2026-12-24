@@ -56,7 +56,7 @@ static class AudioTest
     /// <summary>Un enregistrement (entrée du câble virtuel, ou boucle de la sortie) : canal gauche + horodatage des paquets.</summary>
     sealed class Recorder : IDisposable
     {
-        readonly NAudio.CoreAudioApi.WasapiCapture capture;
+        readonly NAudio.Wave.IWaveIn capture;
         readonly List<float> mono = new();
         readonly List<(double Time, long Frames)> packets = new();
         readonly ManualResetEventSlim stopped = new();
@@ -66,7 +66,7 @@ static class AudioTest
         public int Rate => capture.WaveFormat.SampleRate;
         public string? Error { get; private set; }
 
-        public Recorder(NAudio.CoreAudioApi.WasapiCapture capture, string name, Stopwatch clock)
+        public Recorder(NAudio.Wave.IWaveIn capture, string name, Stopwatch clock)
         {
             this.capture = capture;
             this.clock = clock;
@@ -121,6 +121,131 @@ static class AudioTest
         public void Dispose() => capture.Dispose();
     }
 
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAgileObject { }
+
+    /// <summary>Fin de l'activation de la boucle du processus (rappelée par Windows sur un autre fil).</summary>
+    [System.Runtime.InteropServices.ComVisible(true)]
+    sealed class ActivationDone : NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceCompletionHandler, IAgileObject
+    {
+        public readonly TaskCompletionSource<NAudio.CoreAudioApi.Interfaces.IAudioClient> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ActivateCompleted(NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceAsyncOperation op)
+        {
+            try
+            {
+                op.GetActivateResult(out var hr, out var client);
+                if (hr != 0) Done.SetException(System.Runtime.InteropServices.Marshal.GetExceptionForHR(hr)!);
+                else Done.SetResult((NAudio.CoreAudioApi.Interfaces.IAudioClient)client);
+            }
+            catch (Exception e) { Done.SetException(e); }
+        }
+    }
+
+    /// <summary>Enregistre le son d'un processus (et de ses enfants) tel que le moteur audio de Windows le reçoit.</summary>
+    sealed class ProcessLoopbackCapture : NAudio.Wave.IWaveIn
+    {
+        [System.Runtime.InteropServices.DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
+        static extern void ActivateAudioInterfaceAsync([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string path,
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid riid, IntPtr activationParams,
+            NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceCompletionHandler handler,
+            out NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceAsyncOperation operation);
+
+        readonly NAudio.CoreAudioApi.AudioClient client;
+        readonly AutoResetEvent ready = new(false);
+        Thread? thread;
+        volatile bool running;
+
+        public NAudio.Wave.WaveFormat WaveFormat { get; set; } = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+        public event EventHandler<NAudio.Wave.WaveInEventArgs>? DataAvailable;
+        public event EventHandler<NAudio.Wave.StoppedEventArgs>? RecordingStopped;
+
+        public ProcessLoopbackCapture(uint processId)
+        {
+            client = Task.Run(() => Activate(processId)).GetAwaiter().GetResult();
+            client.Initialize(NAudio.CoreAudioApi.AudioClientShareMode.Shared,
+                NAudio.CoreAudioApi.AudioClientStreamFlags.Loopback | NAudio.CoreAudioApi.AudioClientStreamFlags.EventCallback
+                | NAudio.CoreAudioApi.AudioClientStreamFlags.AutoConvertPcm | NAudio.CoreAudioApi.AudioClientStreamFlags.SrcDefaultQuality,
+                200_000, 0, WaveFormat, Guid.Empty);
+            client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
+        }
+
+        static NAudio.CoreAudioApi.AudioClient Activate(uint processId)
+        {
+            // AUDIOCLIENT_ACTIVATION_PARAMS { PROCESS_LOOPBACK, processId, INCLUDE_TARGET_PROCESS_TREE } dans un PROPVARIANT VT_BLOB.
+            var param = System.Runtime.InteropServices.Marshal.AllocHGlobal(12);
+            var blob = System.Runtime.InteropServices.Marshal.AllocHGlobal(24);
+            try
+            {
+                System.Runtime.InteropServices.Marshal.WriteInt32(param, 0, 1);
+                System.Runtime.InteropServices.Marshal.WriteInt32(param, 4, (int)processId);
+                System.Runtime.InteropServices.Marshal.WriteInt32(param, 8, 0);
+                for (var i = 0; i < 24; i += 4) System.Runtime.InteropServices.Marshal.WriteInt32(blob, i, 0);
+                System.Runtime.InteropServices.Marshal.WriteInt16(blob, 0, 65);
+                System.Runtime.InteropServices.Marshal.WriteInt32(blob, 8, 12);
+                System.Runtime.InteropServices.Marshal.WriteIntPtr(blob, 16, param);
+                var done = new ActivationDone();
+                ActivateAudioInterfaceAsync("VAD\\Process_Loopback", typeof(NAudio.CoreAudioApi.Interfaces.IAudioClient).GUID, blob, done, out _);
+                if (!done.Done.Task.Wait(5000)) throw new TimeoutException("activation de la boucle du processus");
+                return new NAudio.CoreAudioApi.AudioClient(done.Done.Task.Result);
+            }
+            finally
+            {
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(param);
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(blob);
+            }
+        }
+
+        public void StartRecording()
+        {
+            running = true;
+            thread = new Thread(Loop) { IsBackground = true, Name = "boucle du processus" };
+            thread.Start();
+        }
+
+        void Loop()
+        {
+            Exception? error = null;
+            try
+            {
+                var capture = client.AudioCaptureClient;
+                var frame = WaveFormat.BlockAlign;
+                var buffer = new byte[frame * 48000];
+                client.Start();
+                while (running)
+                {
+                    ready.WaitOne(50);
+                    while (capture.GetNextPacketSize() > 0)
+                    {
+                        var data = capture.GetBuffer(out var frames, out var flags);
+                        var bytes = Math.Min(frames * frame, buffer.Length);
+                        if ((flags & NAudio.CoreAudioApi.AudioClientBufferFlags.Silent) != 0) Array.Clear(buffer, 0, bytes);
+                        else System.Runtime.InteropServices.Marshal.Copy(data, buffer, 0, bytes);
+                        capture.ReleaseBuffer(frames);
+                        DataAvailable?.Invoke(this, new NAudio.Wave.WaveInEventArgs(buffer, bytes));
+                    }
+                }
+                client.Stop();
+            }
+            catch (Exception e) { error = e; }
+            RecordingStopped?.Invoke(this, new NAudio.Wave.StoppedEventArgs(error));
+        }
+
+        public void StopRecording()
+        {
+            running = false;
+            thread?.Join(3000);
+        }
+
+        public void Dispose()
+        {
+            StopRecording();
+            client.Dispose();
+            ready.Dispose();
+        }
+    }
+
     /// <summary>Morceaux joués, par numéro (1 = A…) : fichier de test et nom. A, B et C sont rejoués pour la fin du scénario.</summary>
     static readonly (int File, string Name)[] Plays = [(0, "A"), (1, "B"), (2, "C"), (3, "D"), (0, "A2"), (1, "B2"), (2, "C2")];
 
@@ -139,9 +264,19 @@ static class AudioTest
         catch (Exception e) { lines.Add("ÉCHEC carte son : aucune sortie (" + e.Message + ")"); return false; }
 
         var clock = Stopwatch.StartNew();
-        // Deux écoutes : ce que Windows envoie à la carte son (boucle de la sortie : app + Windows, comme sur un vrai PC)
+        // Deux écoutes : ce que l'app envoie à Windows (boucle, après le moteur audio de Windows)
         // et l'autre bout du câble virtuel (en plus : le retard propre du câble, qu'il ne déclare pas).
-        var recorders = new List<Recorder> { new(new NAudio.Wave.WasapiLoopbackCapture(), "envoyé à la carte son (boucle)", clock) };
+        // La boucle de toute la sortie reste muette sur certaines machines (ex. la VM Windows des Actions GitHub avec
+        // VB-CABLE : que des zéros, même pour un simple son de test) ; la boucle du processus (Windows 10 2104+)
+        // passe par le moteur audio de Windows et donne bien le son envoyé par l'app. Repli sur l'ancienne boucle.
+        Recorder loop;
+        try { loop = new(new ProcessLoopbackCapture((uint)Environment.ProcessId), "envoyé à Windows par l'app (boucle du processus)", clock); }
+        catch (Exception e)
+        {
+            lines.Add("boucle du processus indisponible (" + e.Message + ") : boucle de toute la sortie");
+            loop = new(new NAudio.Wave.WasapiLoopbackCapture(), "envoyé à la carte son (boucle)", clock);
+        }
+        var recorders = new List<Recorder> { loop };
         var cable = devices.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active)
             .FirstOrDefault(d => d.FriendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase));
         if (cable != null) recorders.Add(new(new NAudio.CoreAudioApi.WasapiCapture(cable, false, 10), "sortie du câble virtuel", clock));
