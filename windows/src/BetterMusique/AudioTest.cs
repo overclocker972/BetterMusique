@@ -125,19 +125,35 @@ static class AudioTest
      System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
     interface IAgileObject { }
 
-    /// <summary>Fin de l'activation de la boucle du processus (rappelée par Windows sur un autre fil).</summary>
-    [System.Runtime.InteropServices.ComVisible(true)]
-    sealed class ActivationDone : NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceCompletionHandler, IAgileObject
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivateOperation
     {
-        public readonly TaskCompletionSource<NAudio.CoreAudioApi.Interfaces.IAudioClient> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void GetActivateResult(out int hr, out IntPtr unknown);
+    }
 
-        public void ActivateCompleted(NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceAsyncOperation op)
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("41D949AB-9862-444A-80F6-C261334DA5EB"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivateCompletion
+    {
+        void ActivateCompleted(IActivateOperation op);
+    }
+
+    /// <summary>Fin de l'activation de la boucle du processus (rappelée par Windows sur un autre fil).
+    /// Garde le pointeur brut : l'objet .NET qui l'enveloppe est créé ensuite, sur le fil qui s'en sert.</summary>
+    [System.Runtime.InteropServices.ComVisible(true)]
+    sealed class ActivationDone : IActivateCompletion, IAgileObject
+    {
+        public readonly TaskCompletionSource<IntPtr> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ActivateCompleted(IActivateOperation op)
         {
             try
             {
-                op.GetActivateResult(out var hr, out var client);
+                op.GetActivateResult(out var hr, out var unknown);
                 if (hr != 0) Done.SetException(System.Runtime.InteropServices.Marshal.GetExceptionForHR(hr)!);
-                else Done.SetResult((NAudio.CoreAudioApi.Interfaces.IAudioClient)client);
+                else if (unknown == IntPtr.Zero) Done.SetException(new InvalidOperationException("activation sans objet"));
+                else Done.SetResult(unknown);
             }
             catch (Exception e) { Done.SetException(e); }
         }
@@ -149,8 +165,7 @@ static class AudioTest
         [System.Runtime.InteropServices.DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
         static extern void ActivateAudioInterfaceAsync([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string path,
             [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid riid, IntPtr activationParams,
-            NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceCompletionHandler handler,
-            out NAudio.Wasapi.CoreAudioApi.Interfaces.IActivateAudioInterfaceAsyncOperation operation);
+            IActivateCompletion handler, out IActivateOperation operation);
 
         readonly NAudio.CoreAudioApi.AudioClient client;
         readonly AutoResetEvent ready = new(false);
@@ -161,14 +176,19 @@ static class AudioTest
         public event EventHandler<NAudio.Wave.WaveInEventArgs>? DataAvailable;
         public event EventHandler<NAudio.Wave.StoppedEventArgs>? RecordingStopped;
 
-        public ProcessLoopbackCapture(uint processId)
+        // L'objet audio de Windows ne passe pas d'un appartement COM à l'autre : tout se fait sur des fils MTA
+        // (fil du pool ici, fil d'enregistrement ensuite), jamais sur le fil principal STA de l'app.
+        public ProcessLoopbackCapture(uint processId) => client = Task.Run(() => Open(processId)).GetAwaiter().GetResult();
+
+        NAudio.CoreAudioApi.AudioClient Open(uint processId)
         {
-            client = Task.Run(() => Activate(processId)).GetAwaiter().GetResult();
+            var client = Activate(processId);
             client.Initialize(NAudio.CoreAudioApi.AudioClientShareMode.Shared,
                 NAudio.CoreAudioApi.AudioClientStreamFlags.Loopback | NAudio.CoreAudioApi.AudioClientStreamFlags.EventCallback
                 | NAudio.CoreAudioApi.AudioClientStreamFlags.AutoConvertPcm | NAudio.CoreAudioApi.AudioClientStreamFlags.SrcDefaultQuality,
                 200_000, 0, WaveFormat, Guid.Empty);
             client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
+            return client;
         }
 
         static NAudio.CoreAudioApi.AudioClient Activate(uint processId)
@@ -188,7 +208,20 @@ static class AudioTest
                 var done = new ActivationDone();
                 ActivateAudioInterfaceAsync("VAD\\Process_Loopback", typeof(NAudio.CoreAudioApi.Interfaces.IAudioClient).GUID, blob, done, out _);
                 if (!done.Done.Task.Wait(5000)) throw new TimeoutException("activation de la boucle du processus");
-                return new NAudio.CoreAudioApi.AudioClient(done.Done.Task.Result);
+                var unknown = done.Done.Task.Result;
+                try
+                {
+                    var iid = typeof(NAudio.CoreAudioApi.Interfaces.IAudioClient).GUID;
+                    var hr = System.Runtime.InteropServices.Marshal.QueryInterface(unknown, in iid, out var audio);
+                    if (hr != 0) throw new InvalidOperationException($"IAudioClient refusé (0x{hr:X8})");
+                    try
+                    {
+                        var client = (NAudio.CoreAudioApi.Interfaces.IAudioClient)System.Runtime.InteropServices.Marshal.GetUniqueObjectForIUnknown(audio);
+                        return new NAudio.CoreAudioApi.AudioClient(client);
+                    }
+                    finally { System.Runtime.InteropServices.Marshal.Release(audio); }
+                }
+                finally { System.Runtime.InteropServices.Marshal.Release(unknown); }
             }
             finally
             {
@@ -201,6 +234,7 @@ static class AudioTest
         {
             running = true;
             thread = new Thread(Loop) { IsBackground = true, Name = "boucle du processus" };
+            thread.SetApartmentState(ApartmentState.MTA);
             thread.Start();
         }
 
@@ -229,6 +263,7 @@ static class AudioTest
                 client.Stop();
             }
             catch (Exception e) { error = e; }
+            client.Dispose();
             RecordingStopped?.Invoke(this, new NAudio.Wave.StoppedEventArgs(error));
         }
 
@@ -240,9 +275,8 @@ static class AudioTest
 
         public void Dispose()
         {
-            StopRecording();
-            client.Dispose();
-            ready.Dispose();
+            if (thread == null) Task.Run(client.Dispose).Wait();
+            else StopRecording();
         }
     }
 
