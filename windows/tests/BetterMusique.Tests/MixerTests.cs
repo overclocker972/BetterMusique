@@ -277,4 +277,145 @@ public class MixerTests
         var left = Render(m, 0.9);
         Assert.True(WorstJump(left, Rate / 20, 440) < 1.2, $"défaut à l'enchaînement ({WorstJump(left, Rate / 20, 440):0.00}×)");
     }
+
+    // MARK: Fondu enchaîné : cas limites
+
+    /// <summary>Plus grand écart entre deux échantillons voisins.</summary>
+    static float WorstStep(float[] left, int from = 1)
+    {
+        float worst = 0;
+        for (var i = Math.Max(1, from); i < left.Length; i++) worst = Math.Max(worst, Math.Abs(left[i] - left[i - 1]));
+        return worst;
+    }
+
+    /// <summary>Fondu d'une seconde lancé après 0,1 s de <paramref name="outValue"/>, vers <paramref name="incoming"/>.</summary>
+    static Mixer FadingInto(PcmStream incoming, float outValue, double outSeconds = 3)
+    {
+        var m = Playing();
+        m.SetCurrent(Constant(1, outValue, outSeconds));
+        Render(m, 0.1);
+        m.Crossfade(incoming, 1.0);
+        return m;
+    }
+
+    [Fact]
+    public void FadeInGoesOnWhenTheOutgoingSongEndsBeforeTheFade()
+    {
+        // Le sortant (muet ici) finit 0,3 s après le début d'un fondu d'une seconde : l'entrant continue de monter.
+        var m = FadingInto(Constant(2, 0.5f, 3), 0f, outSeconds: 0.4);
+        var left = Render(m, 1.2);
+        Assert.InRange(left[Rate / 2], 0.33f, 0.38f);   // 0,5 × sin(π/4) à mi-fondu
+        Assert.True(WorstStep(left) < 0.005f, $"saut de volume de l'entrant ({WorstStep(left):0.000})");
+        Assert.Equal(0.5f, left[^1], 3);
+    }
+
+    [Fact]
+    public void FadeWaitsForTheIncomingSongToBeReady()
+    {
+        // Disque lent : l'entrant n'a encore rien. Le sortant reste à plein volume, le fondu commence à son arrivée.
+        var incoming = new PcmStream(2, 0);
+        var m = FadingInto(incoming, 0.5f);
+        var waiting = Render(m, 0.5);
+        Assert.InRange(waiting[^1], 0.49f, 0.51f);
+        var samples = new float[2 * Rate * 2];
+        Array.Fill(samples, 0.5f);
+        incoming.Write(samples);
+        incoming.MarkEnded();
+        var after = Render(m, 1.2);
+        Assert.InRange(after[Rate / 2], 0.69f, 0.71f);   // puissance constante, à mi-fondu
+        Assert.True(WorstStep(waiting.Concat(after).ToArray()) < 0.005f, "creux ou arrivée brutale");
+        Assert.Equal(0.5f, after[^1], 3);
+    }
+
+    [Fact]
+    public void OutgoingPlaysToItsEndWhenTheIncomingSongNeverArrives()
+    {
+        var events = new List<MixerEvent>();
+        var m = FadingInto(new PcmStream(2, 0), 0.5f, outSeconds: 0.6);
+        m.Event += events.Add;
+        var left = Render(m, 0.7);
+        Assert.InRange(left[(int)(0.45 * Rate)], 0.49f, 0.51f);
+        Assert.Contains(new MixerEvent.FadeOutDone(1), events);
+        Assert.False(m.HasOutgoing);
+    }
+
+    [Fact]
+    public void OverlapIsLimitedSoftlyWithoutClipping()
+    {
+        // Deux morceaux forts et en phase : la somme dépasse 1 au milieu du fondu.
+        var m = Playing();
+        var a = Sine(1, 440, 3);
+        a.GainTarget = a.GainNow = 1.8f;   // crête 0,9
+        m.SetCurrent(a);
+        Render(m, 0.1);
+        var b = Sine(2, 440, 3, from: 0.1);
+        b.GainTarget = b.GainNow = 1.8f;
+        m.Crossfade(b, 1.0);
+        var fade = Render(m, 1.0);
+        Assert.True(fade.Max() <= 1f && fade.Min() >= -1f);
+        Assert.True(WorstJump(fade, 2, 440) < 4, $"son écrêté ({WorstJump(fade, 2, 440):0.0}× la normale)");
+        // Le limiteur relâche ensuite : le morceau retrouve tout son volume (pas de pompage durable).
+        var later = Render(m, 1.0);
+        Assert.InRange(later.Skip(Rate / 2).Max(), 0.89f, 0.91f);
+    }
+
+    [Fact]
+    public void NextDuringFadeKeepsTheIncomingSongQuiet()
+    {
+        // « Suivant » au début d'un fondu : l'entrant, encore presque muet, ne doit pas ressortir à plein volume.
+        var m = FadingInto(Constant(2, 0.5f, 3), 0f);
+        var before = Render(m, 0.1);
+        m.SetCurrent(null);
+        var after = Render(m, 0.03);
+        Assert.True(after.Max() <= before[^1] + 0.01f, $"l'entrant ressort à {after.Max():0.00} (il était à {before[^1]:0.00})");
+    }
+
+    [Fact]
+    public void NextDuringFadeFadesTheOutgoingSongOut()
+    {
+        var m = FadingInto(Constant(2, 0f, 3), 0.5f);
+        var before = Render(m, 0.1);
+        m.SetCurrent(null);
+        var after = Render(m, 0.03);
+        var all = before.Concat(after).ToArray();
+        Assert.True(WorstStep(all) < 0.005f, $"le sortant est coupé net ({WorstStep(all):0.000})");
+        Assert.Equal(0f, after[^1]);
+    }
+
+    [Fact]
+    public void SeekDuringFadeFadesTheOutgoingSongOut()
+    {
+        var m = FadingInto(Constant(2, 0f, 3), 0.5f);
+        var before = Render(m, 0.1);
+        m.DropOutgoing();
+        var after = Render(m, 0.03);
+        var all = before.Concat(after).ToArray();
+        Assert.True(WorstStep(all) < 0.005f, $"le sortant est coupé net ({WorstStep(all):0.000})");
+        Assert.Equal(0f, after[^1]);
+    }
+
+    [Fact]
+    public void SeekDuringFadeDoesNotJumpTheIncomingVolume()
+    {
+        var m = FadingInto(Constant(2, 0.5f, 3), 0f);
+        var before = Render(m, 0.1);
+        m.DropOutgoing();
+        var after = Render(m, 0.6);
+        var all = before.Concat(after).ToArray();
+        Assert.True(WorstStep(all) < 0.005f, $"le volume de l'entrant saute ({WorstStep(all):0.000})");
+        Assert.Equal(0.5f, after[^1], 3);
+    }
+
+    [Fact]
+    public void SeekDuringFadeFadesTheOldPositionFromItsFadeVolume()
+    {
+        // Saut pendant le fondu : l'ancienne position de l'entrant s'éteint depuis son volume de fondu, pas depuis 1.
+        var incoming = Constant(2, 0.5f, 3, ended: false);
+        var m = FadingInto(incoming, 0f);
+        var before = Render(m, 0.1);
+        m.DropOutgoing();
+        incoming.BeginSeek(1.0, awaitFlush: false);
+        var after = Render(m, 0.01);
+        Assert.True(after.Max() <= before[^1] + 0.01f, $"l'ancienne position ressort à {after.Max():0.00}");
+    }
 }
