@@ -19,16 +19,16 @@ public class SoundCheckTests
         return f;
     }
 
-    static PcmStream Track(int track, double from = 0)
+    static PcmStream Track(int track, double from = 0, ulong? id = null)
     {
-        var s = new PcmStream((ulong)track + 1, from);
+        var s = new PcmStream(id ?? (ulong)track + 1, from);
         s.Write(Decode(SoundCheck.TestTrackWav(track), from));
         s.MarkEnded();
         return s;
     }
 
     /// <summary>Le scénario du test Windows, au mixeur seul (blocs de 10 ms comme une carte son).</summary>
-    static (float[] Mono, List<SoundCheck.Marker> Markers, List<SoundCheck.PositionSample> Positions) Scenario()
+    static (float[] Mono, List<SoundCheck.Marker> Markers, List<SoundCheck.PositionSample> Positions) Scenario(bool dropOnSeek = true)
     {
         var m = new Mixer();
         m.SetVolume(1);
@@ -59,7 +59,7 @@ public class SoundCheckTests
         cur = b; current = 1;
         var c = Track(2);
         m.Queue(c);
-        m.Event += e => { if (e is MixerEvent.Switched) { current = 2; cur = c; } };
+        m.Event += e => { if (e is MixerEvent.Switched { Id: 3 }) { current = 2; cur = c; } };
         Run(20, () => current == 2);
         Run(2);
         markers.Add(new("pause", t)); m.Pause(); Run(1);
@@ -74,6 +74,27 @@ public class SoundCheckTests
         m.SetCurrent(d);
         cur = d; current = 3;
         Run(2.5);
+        // Fondu D → A ; une seconde après, saut à 3 s (comme VlcEngine.Seek : le morceau sortant est lâché).
+        Run(20, () => d.Position >= 7);
+        var a2 = Track(0, id: 5);
+        m.Crossfade(a2, 3);
+        cur = a2; current = 0;
+        Run(1);
+        markers.Add(new("saut fondu", t)); if (dropOnSeek) m.DropOutgoing();
+        a2.BeginSeek(3, awaitFlush: false); Run(0.12);
+        a2.Write(Decode(SoundCheck.TestTrackWav(0), 3)); a2.MarkEnded(); Run(1.5);
+        // Fondu A → B ; une seconde après, « suivant » à la main → C.
+        Run(20, () => a2.Position >= 7);
+        var b2 = Track(1, id: 6);
+        m.Crossfade(b2, 3);
+        cur = b2; current = 1;
+        Run(1);
+        markers.Add(new("suivant fondu", t));
+        m.SetCurrent(null);
+        var c2 = Track(2, id: 7);
+        m.SetCurrent(c2);
+        cur = c2; current = 2;
+        Run(2);
         markers.Add(new("arrêt", t)); m.Pause(); Run(0.5);
         return (mono.ToArray(), markers, positions);
     }
@@ -93,6 +114,16 @@ public class SoundCheckTests
         Assert.True(r.Ok, string.Join("\n", r.Lines));
         Assert.Contains(r.Lines, l => l.StartsWith("OK    fondu enchaîné"));
         Assert.Contains(r.Lines, l => l.StartsWith("OK    position annoncée"));
+        Assert.Contains(r.Lines, l => l.StartsWith("OK    saut pendant un fondu"));
+        Assert.Contains(r.Lines, l => l.StartsWith("OK    « suivant » pendant un fondu"));
+    }
+
+    [Fact]
+    public void FadeLeftRunningAfterASeekIsCaught()
+    {
+        var (mono, markers, positions) = Scenario(dropOnSeek: false);
+        var r = SoundCheck.Analyze(mono, Rate, markers, positions);
+        Assert.Contains(r.Lines, l => l.StartsWith("ÉCHEC saut pendant un fondu"));
     }
 
     [Fact]

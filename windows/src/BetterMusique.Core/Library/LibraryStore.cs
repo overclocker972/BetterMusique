@@ -61,7 +61,8 @@ public sealed partial class LibraryStore : ObservableObject
 
     FolderWatcher? watcher;
     readonly Dictionary<string, long> pendingSizes = new();
-    bool reconcileRunning, reconcileAgain;
+    Task? reconciling;
+    bool reconcileAgain;
     CancellationTokenSource? scheduled, saveTask, recoveryTask;
     bool isFirstEverScan;
     int generation;
@@ -250,21 +251,31 @@ public sealed partial class LibraryStore : ObservableObject
 
     // MARK: Réconciliation
 
-    public async Task ReconcileAsync()
+    /// <summary>
+    /// Relit le dossier. Si une lecture est déjà en cours, on la relancera à la fin (avec le dossier
+    /// d'alors, même s'il a changé entre-temps) et l'appelant attend la fin de l'ensemble.
+    /// </summary>
+    public Task ReconcileAsync()
     {
-        if (Root is not { } root) return;
-        if (reconcileRunning) { reconcileAgain = true; return; }
-        reconcileRunning = true;
-        var gen = generation;
+        if (Root == null) return Task.CompletedTask;
+        if (reconciling != null) { reconcileAgain = true; return reconciling; }
+        var task = ReconcileLoop();
+        if (!task.IsCompleted) reconciling = task;
+        return task;
+    }
+
+    async Task ReconcileLoop()
+    {
         try
         {
             do
             {
                 reconcileAgain = false;
-                await ReconcilePass(root, gen);
-            } while (reconcileAgain && gen == generation);
+                if (Root is not { } root) break;
+                await ReconcilePass(root, generation);
+            } while (reconcileAgain);
         }
-        finally { reconcileRunning = false; }
+        finally { reconciling = null; }
     }
 
     async Task ReconcilePass(string root, int gen)
