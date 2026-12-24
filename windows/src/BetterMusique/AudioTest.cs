@@ -145,17 +145,6 @@ static class AudioTest
         var cable = devices.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active)
             .FirstOrDefault(d => d.FriendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase));
         if (cable != null) recorders.Add(new(new NAudio.CoreAudioApi.WasapiCapture(cable, false, 10), "sortie du câble virtuel", clock));
-        foreach (var r in recorders.ToList())
-        {
-            try { r.Start(); lines.Add("enregistrement " + r.Describe()); }
-            catch (Exception e)
-            {
-                lines.Add($"      {r.Name} : impossible ({e.Message})");
-                r.Dispose();
-                recorders.Remove(r);
-            }
-        }
-        if (recorders.Count == 0) { lines.Add("ÉCHEC enregistrement impossible"); return false; }
 
         var markers = new List<(string Name, double Time)>();
         var positions = new List<(double Time, ulong Id, double Seconds)>();
@@ -203,6 +192,19 @@ static class AudioTest
         engine.SetNormalization(false);
         engine.SetCrossfade(3, false);
         engine.Start(new AudioRequest(1, tracks[0], 0, "a", 10), 0, true);
+        // Enregistrements lancés une fois la sortie de l'app ouverte (au démarrage de A, avant que son son n'arrive) :
+        // la boucle d'un périphérique sans aucun flux de sortie ouvert ne rendait que du silence sur la machine de test.
+        foreach (var r in recorders.ToList())
+        {
+            try { r.Start(); lines.Add("enregistrement " + r.Describe()); }
+            catch (Exception e)
+            {
+                lines.Add($"      {r.Name} : impossible ({e.Message})");
+                r.Dispose();
+                recorders.Remove(r);
+            }
+        }
+        if (recorders.Count == 0) { Volatile.Write(ref logging, false); lines.Add("ÉCHEC enregistrement impossible"); return false; }
         engine.SetNext(new AudioRequest(2, tracks[1], 0, "b", 10));
         var flow = WaitStarted(2, 15);
         if (flow)
